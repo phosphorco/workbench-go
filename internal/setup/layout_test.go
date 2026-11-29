@@ -194,7 +194,7 @@ func TestObservationRefusesTwoPackagesInOneDeclaredDirectory(t *testing.T) {
 	}
 }
 
-func TestContractSelectionFreezes0120And0130AndAdmits0140(t *testing.T) {
+func TestContractSelectionFreezes0120To0140AndAdmits0150(t *testing.T) {
 	evaluator := requireEvaluator(t)
 	for _, test := range []struct {
 		uri, version, frozen string
@@ -203,10 +203,13 @@ func TestContractSelectionFreezes0120And0130AndAdmits0140(t *testing.T) {
 		{localV0120PackageScopeURI, "0.12.0", historicalPackageScope0120},
 		{localV0130RepositoryURI, "0.13.0", historicalRepository0130},
 		{localV0130PackageScopeURI, "0.13.0", historicalPackageScope0130},
-		{localV0140RepositoryURI, "0.14.0", localRepositoryDeclarationContract},
-		{localV0140PackageScopeURI, "0.14.0", localRepositoryContract},
+		{localV0140RepositoryURI, "0.14.0", historicalRepository0140},
+		{localV0140PackageScopeURI, "0.14.0", historicalPackageScope0140},
+		{localV0150RepositoryURI, "0.15.0", localRepositoryDeclarationContract},
+		{localV0150PackageScopeURI, "0.15.0", localRepositoryContract},
 		{"package://github.com/phosphorco/workbench-go/releases/download/0.12.0/workbench@0.12.0#/Repository.pkl", "0.12.0", ""},
 		{"package://github.com/phosphorco/workbench-go/releases/download/0.13.0/workbench@0.13.0#/Repository.pkl", "0.13.0", ""},
+		{"package://github.com/phosphorco/workbench-go/releases/download/0.14.0/workbench@0.14.0#/Repository.pkl", "0.14.0", ""},
 	} {
 		filename := filepath.Base(test.uri)
 		if hash := strings.LastIndex(test.uri, "#/"); hash >= 0 {
@@ -221,8 +224,20 @@ func TestContractSelectionFreezes0120And0130AndAdmits0140(t *testing.T) {
 		}
 	}
 	if historicalRepository0120 == historicalRepository0130 || historicalPackageScope0120 == historicalPackageScope0130 ||
-		historicalRepository0130 == localRepositoryDeclarationContract || historicalPackageScope0130 == localRepositoryContract {
+		historicalRepository0130 == historicalRepository0140 || historicalPackageScope0130 == historicalPackageScope0140 ||
+		historicalRepository0140 == localRepositoryDeclarationContract || historicalPackageScope0140 == localRepositoryContract {
 		t.Fatal("successive schemas are equal")
+	}
+	// A 0.14.0 declaration cannot reach the 0.15 derived exports.
+	for _, uri := range []string{localV0140RepositoryURI, localV0140PackageScopeURI} {
+		body := `packages { ["cli"] { exports = new DerivedExports {} } }`
+		if uri == localV0140PackageScopeURI {
+			body = "scope = \"@a\"\n" + `packages { ["@a/cli"] { exports = new DerivedExports {} } }`
+		}
+		source := []byte(fmt.Sprintf("amends %q\n%s\n", uri, body))
+		if _, err := EvaluateCurrentDeclaration(context.Background(), evaluator, source); err == nil {
+			t.Fatalf("0.14.0 %s admitted DerivedExports", uri)
+		}
 	}
 	// A 0.13.0 declaration cannot reach the 0.14 fields.
 	for _, field := range []string{`packages { ["cli"] { roles { ["sources"] {} } } }`, `packages { ["cli"] { fields { ["version"] = "1" } } }`, `generatedMarker = "x"`, `typescript {}`} {

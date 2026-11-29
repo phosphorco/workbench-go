@@ -19,9 +19,15 @@ import (
 )
 
 // supportsRoles names the contracts whose declarations use 0.14 roles,
-// rendering and observation. Like the 0.13 gate, it names its version.
+// rendering and observation. Like the 0.13 gate, it names its versions.
 func supportsRoles(version string) bool {
-	return version == "0.14.0"
+	return version == "0.14.0" || version == "0.15.0"
+}
+
+// supportsDerivedExports names the contracts whose packages may derive their
+// exports from module files.
+func supportsDerivedExports(version string) bool {
+	return version == "0.15.0"
 }
 
 // repositoryFiles lists the working tree minus gitignored files: tracked files

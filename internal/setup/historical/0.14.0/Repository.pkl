@@ -1,0 +1,330 @@
+module phosphor.workbench.Repository
+
+import "Verifier.pkl"
+import "Focus.pkl" as FocusModule
+
+typealias Focus = FocusModule.Focus
+
+typealias NonEmptyString = String(length > 0)
+typealias PackageName =
+  String(
+    length > 0,
+    length <= 214,
+    matches(Regex(#"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"#)),
+  )
+typealias PackageImport = String(length > 1, startsWith("#"), !contains(".."))
+typealias PackageExport = "." | String(length > 2, startsWith("./"), !contains(".."))
+typealias PackageScope = String(matches(Regex(#"@[a-z0-9][a-z0-9._-]*"#)))
+typealias PackageTarget =
+  String(length > 2, startsWith("./"), !contains("\\"), !contains("../"))
+/// A literal relative path below a package or repository directory:
+/// `/`-separated, with no empty, `.`, `..`, hidden (`.`-prefixed) or
+/// `node_modules` segment, and no glob character (`* ? [ ] { } !`).
+typealias PackagePath =
+  String(
+    length > 0,
+    !startsWith("/"),
+    !endsWith("/"),
+    !matches(Regex(#".*[\\\x00-\x1f\x7f].*"#)),
+    !matches(Regex(#".*[*?\[\]{}!].*"#)),
+    split("/").every((segment) ->
+      segment.length > 0 && !segment.startsWith(".") && segment != "node_modules"),
+  )
+typealias GitHubRepository =
+  String(matches(Regex(#"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"#)), !endsWith(".git"))
+typealias SkillDomain = "orchestration" | "engineering" | "general"
+typealias SkillName = String(matches(Regex(#"[a-z0-9][a-z0-9-]*"#)))
+typealias SkillSelection = "all" | SkillRoots
+typealias BuildableName = String(matches(Regex(#"[a-z0-9][a-z0-9._-]*"#)))
+typealias RelativePath =
+  String(
+    length > 0,
+    !startsWith("/"),
+    !contains("\\"),
+    !matches(Regex(#".*[\x00-\x1f\x7f].*"#)),
+    this != ".",
+    this != "..",
+    !startsWith("../"),
+    !contains("/../"),
+    !endsWith("/.."),
+  )
+
+/// A TypeScript role name: one generated `tsconfig.<role>.json` per package.
+typealias RoleName = String(matches(Regex(#"[a-z][a-z0-9]*"#)))
+/// An authored reference: a package, optionally `#<role>`.
+typealias RoleReference =
+  String(matches(Regex(#"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*(?:#[a-z][a-z0-9]*)?"#)))
+/// A tsconfig `include`, `exclude` or `files` entry, rendered exactly as
+/// written and matched with TypeScript's semantics against Git-tracked files.
+/// `./` may prefix it; `..` segments are admitted only for declared foreign
+/// files.
+typealias TsconfigPattern =
+  String(
+    length > 0,
+    !startsWith("/"),
+    !contains("\\"),
+    !matches(Regex(#".*[\x00-\x1f\x7f].*"#)),
+  )
+
+/// One TypeScript project of a package (or a standalone project).
+class Role {
+  /// The base this role extends. Null selects the base whose directory most
+  /// closely encloses the role's directory; there is none when no base does.
+  base: String? = null
+  /// False renders no `extends`, whatever bases enclose the role.
+  extendsBase: Boolean = true
+  /// `include`, `exclude` and `files` as TypeScript reads them, relative to
+  /// the role's directory. Null omits the key, so the base's value (or
+  /// TypeScript's default) applies; an empty listing renders `[]`.
+  include: Listing<TsconfigPattern>? = null
+  exclude: Listing<TsconfigPattern>? = null
+  files: Listing<TsconfigPattern>? = null
+  /// Roles of the same package this role may share files with. Any other
+  /// overlap is refused.
+  alsoIncludes: Listing<RoleName>(isDistinct) = new {}
+  /// Entries of [files] outside the package directory, each attributed to the
+  /// package that owns it. Imports observed in a foreign file belong to this
+  /// role.
+  foreignFiles: Mapping<TsconfigPattern, PackageName> = new {}
+  /// Imports from a development role land in `devDependencies`; an import
+  /// from any other role lands in `dependencies`.
+  development: Boolean = false
+  /// Roles of the same package this role references.
+  consumes: Listing<RoleName>(isDistinct) = new {}
+  /// Whether references to other packages are derived from this role's
+  /// imports. Null means true for `sources` and false for every other role.
+  deriveReferences: Boolean? = null
+  /// Packages a non-deriving role references: `"<package>"` references the
+  /// package's [referenceRole]; `"<package>#<role>"` names an emitting role.
+  /// Refused on a deriving role.
+  references: Listing<RoleReference>(isDistinct) = new {}
+  /// The role of a dependency referenced when the imported file cannot name
+  /// one: a bare package-entry import of a dependency without `exports["."]`,
+  /// an imported file in no role or in a role that does not emit, and every
+  /// authored reference.
+  referenceRole: RoleName = "sources"
+  /// Compiler options in declared order. Workbench owns `composite`,
+  /// `outDir`, `rootDir` and `tsBuildInfoFile`.
+  compilerOptions: Mapping<String, Any> = new {}
+}
+
+class SkillRoots {
+  domains: Set<SkillDomain> = Set()
+  names: Set<SkillName> = Set()
+}
+
+class SkillPolicy {
+  editing: SkillSelection = new SkillRoots {}
+}
+
+class Include {
+  skills: SkillPolicy = new SkillPolicy {}
+}
+
+class PackagePolicy {
+  /// The package directory relative to the repository root. When present it
+  /// replaces leaf search; it must be a real directory, reached without symlinks.
+  directory: PackagePath? = null
+  /// Source roots, relative to the package directory, that Workbench scans for
+  /// imports and that the generated tsconfig includes. An empty listing means
+  /// the conventional `src`. Because this default is empty, amending it
+  /// (`sourceRoots { "src"; "__tests__" }`) and assigning it
+  /// (`sourceRoots = new Listing { "src"; "__tests__" }`) mean the same thing.
+  /// Roots may nest; each file is observed once. With several roots the
+  /// generated rootDir is their common parent, so a
+  /// package with several roots should declare `exports`.
+  sourceRoots: Listing<PackagePath>(isDistinct) = new {}
+  /// Existing files or directories, relative to the package directory and
+  /// strictly inside a source root (never a root themselves), that are neither
+  /// scanned nor included in the generated tsconfig.
+  sourceExcludes: Listing<PackagePath>(isDistinct) = new {}
+  /// `exact` requires exact external versions. `verbatim` passes ranges, `npm:`
+  /// aliases and relative path `file:`/`link:` specifiers through unchanged.
+  /// While Workbench reassembles the generated root, `catalog:` references are
+  /// refused: that root carries no catalog to resolve them. One dependency must
+  /// still use one specifier across the assembled closure.
+  dependencyVersions: "exact" | "verbatim" = "exact"
+  dependencies: Mapping<PackageName, NonEmptyString> = new {}
+  devDependencies: Mapping<PackageName, NonEmptyString> = new {}
+  requiredButNotReferenced: Mapping<PackageName, NonEmptyString> = new {}
+  peerDependencies: Mapping<PackageName, NonEmptyString> = new {}
+  optionalDependencies: Mapping<PackageName, NonEmptyString> = new {}
+  imports: Mapping<PackageImport, PackageTarget> = new {}
+  exports: Mapping<PackageExport, PackageTarget> = new {}
+  /// TypeScript roles in declared order. Empty means one `sources` role over
+  /// [sourceRoots] and [sourceExcludes].
+  roles: Mapping<RoleName, Role> = new {}
+  /// Further package.json fields (`version`, `sideEffects`, `bin`, `scripts`,
+  /// …) written in declared order after `type`. Owned keys are refused.
+  fields: Mapping<String, Any> = new {}
+  /// `private` in package.json; null omits the field.
+  `private`: Boolean? = true
+}
+
+class GitHeadTreeInputDetection {
+  strategy: "gitHeadTree" = "gitHeadTree"
+  paths: Listing<RelativePath>(length > 0)
+}
+
+class BuildCommand {
+  executable: NonEmptyString
+  arguments: Listing<NonEmptyString> = new {}
+}
+
+class ManifestContract {
+  schemaVersion: UInt16(isPositive)
+  kind: NonEmptyString
+  contractId: NonEmptyString
+  expectedSource: Mapping<NonEmptyString, NonEmptyString> = new {}
+  requiredSourceFields: Listing<NonEmptyString> = new {}
+  requiredCapabilities: Listing<NonEmptyString> = new {}
+}
+
+class BuildableCandidate {
+  /// Opaque candidate identity returned by Workbench admission. Older
+  /// declarations may omit it; Workbench applies a compatibility identity.
+  identity: NonEmptyString? = null
+  root: RelativePath
+  inputStrategy: "gitWorktree" | "gitHeadTree"
+  invalidRemedy: NonEmptyString
+}
+
+class BuildableOutput {
+  path: RelativePath
+  destination: RelativePath
+  kind: NonEmptyString
+  executable: Boolean = false
+}
+
+class BuildablePlatformOutput {
+  os: Listing<NonEmptyString>(length > 0)
+  arch: Listing<NonEmptyString>(length > 0)
+  /// Legacy single-output field retained so 0.6 declarations remain parseable.
+  path: RelativePath? = null
+  executable: Boolean = true
+  outputs: Listing<BuildableOutput> = new {}
+}
+
+class Buildable {
+  inputDetection: GitHeadTreeInputDetection
+  buildCommand: BuildCommand
+  buildInputBinding: "observed-v1"? = null
+  localExecution: "host-observed-v1"? = null
+  /// Optional repository-owned composition proof invoked only by the explicit
+  /// buildable verify command.
+  verificationCommand: BuildCommand? = null
+  manifest: ManifestContract
+  /// Preference is authored order. A present-invalid candidate refuses; it
+  /// never falls through to a later candidate.
+  candidates: Listing<BuildableCandidate>(length > 0)
+  /// Keys are the platform names recorded by the artifact manifest.
+  platforms: Mapping<NonEmptyString, BuildablePlatformOutput>(length > 0)
+}
+
+/// Repository identity is derived from the normalized GitHub designation used
+/// to acquire this declaration; it is intentionally not authored here.
+includes: Mapping<GitHubRepository, Include> = new {}
+packages: Mapping<PackageName, PackagePolicy> = new {}
+/// In-repository PackageScopes. Each scope is declared by its own
+/// `pkg/<scope>/workbench.pkl`, which amends the PackageScopeRepository contract of
+/// this same version and is evaluated on its own; its packages are placed at
+/// `pkg/<scope>/<leaf>`. A package may not be declared both here and by a scope.
+scopes: Listing<PackageScope>(isDistinct) = new {}
+
+/// The name of a TypeScript base configuration.
+typealias BaseName = String(matches(Regex(#"[a-z0-9][a-z0-9._-]*"#)))
+/// A repository directory: "." is the repository root.
+typealias RepositoryDirectory = "." | PackagePath
+/// A standalone project's tsconfig file, relative to the repository root.
+typealias ProjectPath =
+  String(
+    length > 0,
+    !startsWith("/"),
+    !matches(Regex(#".*[\\\x00-\x1f\x7f].*"#)),
+    endsWith(".json"),
+    split("/").every((segment) -> segment.length > 0 && segment != "." && segment != ".."),
+  )
+
+/// A generated `tsconfig.base.json` in [directory].
+class TsconfigBase {
+  directory: RepositoryDirectory
+  /// Another base this base extends.
+  `extends`: BaseName? = null
+  `$schema`: String? = null
+  typeAcquisition: Mapping<String, Any>? = null
+  /// Compiler options in declared order, including `paths` and `plugins`.
+  /// Workbench owns `composite`, `outDir` and `tsBuildInfoFile`.
+  compilerOptions: Mapping<String, Any> = new {}
+  /// Top-level `include` and `exclude`, rendered as written; null omits them.
+  include: Listing<String>? = null
+  exclude: Listing<String>? = null
+}
+
+class TypeScript {
+  /// Base configurations. A role extends the base whose directory most
+  /// closely encloses it unless it names one.
+  bases: Mapping<BaseName, TsconfigBase> = new {}
+  /// Repository projects that belong to no package, keyed by their tsconfig
+  /// path. Their references are derived from their imports, like a role's.
+  projects: Mapping<ProjectPath, Role> = new {}
+}
+
+/// A file the repository's own tooling generates, listing the package edges
+/// that may close a TypeScript reference cycle (`"source -> target"`).
+/// Workbench validates the set and never chooses marks.
+class CircularEdgeSet {
+  path: RelativePath
+}
+
+class RootPackageJson {
+  /// Authored root package.json fields (name, private, type, scripts,
+  /// imports, catalog, catalogs, overrides, patchedDependencies, external
+  /// dependencies, workspaces, …), written in authored order. Within
+  /// `dependencies` and `devDependencies` names are sorted, because derived
+  /// workspace entries merge into them.
+  fields: Mapping<String, Any> = new {}
+}
+
+class RootManifest {
+  packageJson: RootPackageJson = new {}
+}
+
+buildables: Mapping<BuildableName, Buildable> = new {}
+/// The TypeScript layout of an in-place Workbench (0.14).
+typescript: TypeScript = new {}
+/// The generated circular-edge set (0.14, in place).
+circularEdges: CircularEdgeSet? = null
+/// The authored root package.json (0.14, in place).
+root: RootManifest? = null
+/// When set, every Workbench-owned JSON file begins with `"//"` carrying it.
+generatedMarker: String(!isEmpty)? = null
+
+/// A policy naming which Verifiers must be attested for a Tree at a boundary.
+class Gate {
+  requires: Listing<String(!isEmpty)>(!isEmpty, isDistinct)
+  /// Severities that block; empty means only attestation is required.
+  blocking: Listing<FocusModule.Severity>(isDistinct)
+}
+
+/// Keyed by Verifier id; every `requires` names a registered artifact Verifier.
+verifiers: Mapping<String, Verifier>(
+  toMap().every((key, verifier) -> verifier.id == key),
+  toMap().values.every((verifier) ->
+    verifier.requires.toMap().values.every((upstream) ->
+      containsKey(upstream) && this[upstream].produces == "artifact"))
+) = new {}
+
+/// Every Gate requires registered Verifiers.
+gates: Mapping<String, Gate>(
+  toMap().values.every((gate) -> gate.requires.toList().every((id) -> verifiers.containsKey(id)))
+) = new {}
+
+focuses: Mapping<String, Focus> = new {}
+
+output {
+  renderer = new JsonRenderer {
+    converters {
+      [Duration] = (duration) -> duration.toUnit("s").value
+    }
+  }
+}

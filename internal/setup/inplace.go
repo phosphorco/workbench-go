@@ -20,6 +20,7 @@ import (
 
 const (
 	localV0140InPlaceSubjectURI = "workbench-contract:/0.14.0/InPlaceSubject.pkl"
+	localV0150InPlaceSubjectURI = "workbench-contract:/0.15.0/InPlaceSubject.pkl"
 	inPlaceSubjectFile          = "InPlaceSubject.pkl"
 )
 
@@ -43,20 +44,45 @@ func IsInPlace(root string) (bool, error) {
 	return filename == inPlaceSubjectFile, nil
 }
 
-func inPlaceSubjectSchema(source []byte) (evaluate.Contract, error) {
+// InPlaceContractVersion is the contract version of root's InPlaceSubject.
+// Its Repository declarations and commit plans must name the same version.
+func InPlaceContractVersion(root string) (string, error) {
+	source, err := os.ReadFile(filepath.Join(root, "workbench-subject.pkl"))
+	if err != nil {
+		return "", fmt.Errorf("read workbench-subject.pkl: %w", err)
+	}
+	_, version, err := inPlaceSubjectSchema(source)
+	return version, err
+}
+
+// inPlaceSubjectSchema selects the InPlaceSubject contract. The schema is
+// unchanged since 0.14.0, so both versions name the same local contract; the
+// released 0.14.0 URI evaluates the published package.
+func inPlaceSubjectSchema(source []byte) (evaluate.Contract, string, error) {
 	match := amendsPattern.FindSubmatch(source)
 	if match == nil {
-		return evaluate.Contract{}, fmt.Errorf("Pkl source must begin with amends")
+		return evaluate.Contract{}, "", fmt.Errorf("Pkl source must begin with amends")
 	}
 	uri := string(match[1])
-	if uri == localV0140InPlaceSubjectURI {
-		return evaluate.LocalContract(uri, localInPlaceSubjectContract)
+	switch uri {
+	case localV0140InPlaceSubjectURI:
+		value, err := evaluate.LocalContract(uri, localInPlaceSubjectContract)
+		return value, "0.14.0", err
+	case localV0150InPlaceSubjectURI:
+		value, err := evaluate.LocalContract(uri, localInPlaceSubjectContract)
+		return value, "0.15.0", err
 	}
-	released := "package://github.com/phosphorco/workbench-go/releases/download/" + workbenchversion.ReleaseCoordinate + "/workbench@0.14.0#/" + inPlaceSubjectFile
-	if uri == released && workbenchversion.CurrentContractVersion == "0.14.0" {
-		return evaluate.ReleasedContract(uri)
+	for _, candidate := range []struct{ coordinate, version string }{
+		{"0.14.0", "0.14.0"},
+		{workbenchversion.ReleaseCoordinate, workbenchversion.CurrentContractVersion},
+	} {
+		released := "package://github.com/phosphorco/workbench-go/releases/download/" + candidate.coordinate + "/workbench@" + candidate.version + "#/" + inPlaceSubjectFile
+		if uri == released && supportsRoles(candidate.version) {
+			value, err := evaluate.ReleasedContract(uri)
+			return value, candidate.version, err
+		}
 	}
-	return evaluate.Contract{}, fmt.Errorf("InPlaceSubject %q is not a 0.14.0 contract; an in-place Workbench requires contract 0.14.0", uri)
+	return evaluate.Contract{}, "", fmt.Errorf("InPlaceSubject %q is not a 0.14.0 or 0.15.0 contract; an in-place Workbench requires contract 0.14.0 or 0.15.0", uri)
 }
 
 // CheckReport is the read-only comparison of every owned file.
@@ -85,6 +111,7 @@ func (report CheckReport) Equal() bool {
 type inPlaceState struct {
 	root       string
 	github     string
+	version    string
 	subject    contract.InPlaceSubject
 	projection workspace.LayoutProjection
 	owned      []string
@@ -185,7 +212,7 @@ func runInPlace(ctx context.Context, root string, toolchain Toolchain) (Result, 
 	return Result{
 		Resources:       []Resource{{Identity: state.github, GitHub: state.github, CanonicalPath: ".", Shape: contract.ResourceShape{Kind: contract.RepositoryShape}}},
 		ChangedPaths:    changed,
-		ContractVersion: "0.14.0",
+		ContractVersion: state.version,
 	}, nil
 }
 
@@ -297,7 +324,7 @@ func computeInPlace(ctx context.Context, root string, toolchain Toolchain) (*inP
 	if err != nil {
 		return nil, fmt.Errorf("read workbench-subject.pkl: %w", err)
 	}
-	schema, err := inPlaceSubjectSchema(subjectSource)
+	schema, version, err := inPlaceSubjectSchema(subjectSource)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +339,7 @@ func computeInPlace(ctx context.Context, root string, toolchain Toolchain) (*inP
 	if err := requireInPlaceCheckout(root, github); err != nil {
 		return nil, err
 	}
-	declaration, err := loadInPlaceDeclaration(ctx, root, github, toolchain)
+	declaration, err := loadInPlaceDeclaration(ctx, root, github, version, toolchain)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +352,7 @@ func computeInPlace(ctx context.Context, root string, toolchain Toolchain) (*inP
 		return nil, err
 	}
 	tree := newLayoutTree(root, files)
-	input, notes, err := layoutInput(ctx, toolchain.Bun, tree, root, declaration)
+	input, notes, err := layoutInput(ctx, toolchain.Bun, tree, root, version, declaration)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +366,7 @@ func computeInPlace(ctx context.Context, root string, toolchain Toolchain) (*inP
 		return nil, err
 	}
 	return &inPlaceState{
-		root: root, github: github, subject: subject, projection: projection,
+		root: root, github: github, version: version, subject: subject, projection: projection,
 		owned: owned,
 	}, nil
 }
@@ -389,7 +416,7 @@ func nonEmptyLines(value string) []string {
 	return lines
 }
 
-func loadInPlaceDeclaration(ctx context.Context, root, github string, toolchain Toolchain) (contract.Declaration, error) {
+func loadInPlaceDeclaration(ctx context.Context, root, github, subjectVersion string, toolchain Toolchain) (contract.Declaration, error) {
 	encoded, err := readRealFileWithin(root, "workbench.pkl")
 	if err != nil {
 		return contract.Declaration{}, fmt.Errorf("read workbench.pkl: %w", err)
@@ -406,7 +433,10 @@ func loadInPlaceDeclaration(ctx context.Context, root, github string, toolchain 
 		return contract.Declaration{}, err
 	}
 	if !supportsRoles(version) {
-		return contract.Declaration{}, fmt.Errorf("an in-place Workbench requires a 0.14.0 Repository declaration, got %s", version)
+		return contract.Declaration{}, fmt.Errorf("an in-place Workbench requires a 0.14.0 or 0.15.0 Repository declaration, got %s", version)
+	}
+	if version != subjectVersion {
+		return contract.Declaration{}, fmt.Errorf("workbench.pkl is a %s Repository declaration but the InPlaceSubject is %s; remedy: amend the same contract version in both", version, subjectVersion)
 	}
 	evaluator, ok := toolchain.Evaluator.(versionedEvaluator)
 	if !ok {
@@ -437,7 +467,7 @@ func loadInPlaceDeclaration(ctx context.Context, root, github string, toolchain 
 
 // layoutInput places every package, observes roles and projects, and gathers
 // what the 0.14 projection reads.
-func layoutInput(ctx context.Context, bun string, tree *layoutTree, root string, declaration contract.Declaration) (workspace.LayoutInput, []workspace.Note, error) {
+func layoutInput(ctx context.Context, bun string, tree *layoutTree, root, version string, declaration contract.Declaration) (workspace.LayoutInput, []workspace.Note, error) {
 	bases := declaration.TypeScript.Bases
 	for _, name := range sortedKeysOf(bases) {
 		if directory := bases[name].Directory; directory != "." {
@@ -460,7 +490,22 @@ func layoutInput(ctx context.Context, bun string, tree *layoutTree, root string,
 			return workspace.LayoutInput{}, nil, fmt.Errorf("packages %q and %q both resolve to directory %q", previous, name, policy.Directory)
 		}
 		placed[policy.Directory] = name
+		var derived *contract.DerivedExports
+		if policy.DerivedExports != nil {
+			if !supportsDerivedExports(version) {
+				return workspace.LayoutInput{}, nil, fmt.Errorf("package %q derives its exports, which requires a 0.15.0 declaration, got %s", name, version)
+			}
+			exports, err := workspace.DeriveExports(name, policy.Directory, *policy.DerivedExports, tree.files)
+			if err != nil {
+				return workspace.LayoutInput{}, nil, err
+			}
+			derived = policy.DerivedExports
+			policy.Exports, policy.DerivedExports = exports, nil
+		}
 		pkg := workspace.LayoutPackage{Name: name, Directory: policy.Directory, Policy: policy}
+		if derived != nil {
+			pkg.Derived, pkg.DerivedFiles = derived, workspace.PackageFiles(policy.Directory, tree.files)
+		}
 		roles := policy.EffectiveRoles()
 		for _, roleName := range contract.SortedRoleNames(roles) {
 			pkg.Roles = append(pkg.Roles, workspace.LayoutRole{Name: roleName, Role: roles[roleName], Config: path.Join(policy.Directory, "tsconfig."+roleName+".json")})
@@ -702,6 +747,9 @@ func refuseInPlaceLayout(github, version string, declaration contract.Declaratio
 		}
 		if len(policy.Fields.Members) != 0 {
 			fields = append(fields, "packages["+name+"].fields")
+		}
+		if policy.DerivedExports != nil {
+			fields = append(fields, "packages["+name+"].exports (DerivedExports)")
 		}
 		// The 0.13 projection always writes "private": true, so a 0.14
 		// context declaration must say exactly that.

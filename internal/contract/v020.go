@@ -148,6 +148,9 @@ func (declaration Declaration) Validate() error {
 		if err := policy.ValidatePackageRoles(); err != nil {
 			return fmt.Errorf("package %q: %w", name, err)
 		}
+		if err := policy.ValidateDerivedExports(); err != nil {
+			return fmt.Errorf("package %q: %w", name, err)
+		}
 	}
 	if err := declaration.TypeScript.Validate(); err != nil {
 		return fmt.Errorf("typescript: %w", err)

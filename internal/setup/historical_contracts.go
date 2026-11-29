@@ -31,3 +31,9 @@ var historicalRepository0130 string
 
 //go:embed historical/0.13.0/PackageScopeRepository.pkl
 var historicalPackageScope0130 string
+
+//go:embed historical/0.14.0/Repository.pkl
+var historicalRepository0140 string
+
+//go:embed historical/0.14.0/PackageScopeRepository.pkl
+var historicalPackageScope0140 string

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/phosphorco/workbench-go/internal/contract"
 	"github.com/phosphorco/workbench-go/internal/tsfiles"
 	"github.com/phosphorco/workbench-go/internal/workspace"
 )
@@ -22,7 +23,11 @@ func TestDifferentialObservationDump(t *testing.T) {
 	}
 	ctx := context.Background()
 	toolchain := NewToolchain(requireEvaluator(t), requireBun(t))
-	declaration, err := loadInPlaceDeclaration(ctx, root, "phosphorco/monorepo", toolchain)
+	version, err := InPlaceContractVersion(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration, err := loadInPlaceDeclaration(ctx, root, "phosphorco/monorepo", version, toolchain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +36,7 @@ func TestDifferentialObservationDump(t *testing.T) {
 		t.Fatal(err)
 	}
 	tree := newLayoutTree(root, files)
-	input, _, err := layoutInput(ctx, toolchain.Bun, tree, root, declaration)
+	input, _, err := layoutInput(ctx, toolchain.Bun, tree, root, version, declaration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,4 +82,55 @@ func sourcesOnly(files []string) []string {
 	}
 	sort.Strings(result)
 	return result
+}
+
+// TestDerivedExportsDump writes, for every package of an in-place repository,
+// its declared exports and the exports the 0.15 rule derives (default roots)
+// from the working tree minus gitignored files, or the rule's refusal. The
+// acceptance gate compares them. It runs only when WORKBENCH_DERIVED_ROOT and
+// WORKBENCH_DERIVED_OUT are set.
+func TestDerivedExportsDump(t *testing.T) {
+	root, output := os.Getenv("WORKBENCH_DERIVED_ROOT"), os.Getenv("WORKBENCH_DERIVED_OUT")
+	if root == "" || output == "" {
+		t.Skip("WORKBENCH_DERIVED_ROOT and WORKBENCH_DERIVED_OUT unset")
+	}
+	ctx := context.Background()
+	toolchain := NewToolchain(requireEvaluator(t), requireBun(t))
+	version, err := InPlaceContractVersion(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration, err := loadInPlaceDeclaration(ctx, root, "phosphorco/monorepo", version, toolchain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := repositoryFiles(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type entry struct {
+		Package   string            `json:"package"`
+		Directory string            `json:"directory"`
+		Declared  map[string]string `json:"declared"`
+		Derived   map[string]string `json:"derived"`
+		Refusal   string            `json:"refusal,omitempty"`
+	}
+	entries := []entry{}
+	for _, name := range sortedKeysOf(declaration.Packages) {
+		policy := declaration.Packages[name]
+		value := entry{Package: name, Directory: policy.Directory, Declared: policy.Exports}
+		derived, err := workspace.DeriveExports(name, policy.Directory, contract.DerivedExports{Roots: contract.DefaultDerivedExportRoots()}, files)
+		if err != nil {
+			value.Refusal = err.Error()
+		}
+		value.Derived = derived
+		entries = append(entries, value)
+	}
+	encoded, err := json.MarshalIndent(entries, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, append(encoded, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
