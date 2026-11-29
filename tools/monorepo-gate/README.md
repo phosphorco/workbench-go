@@ -8,6 +8,8 @@ WORKBENCH14=<released 0.14.0 bin/workbench> \
 WORKBENCH_GO=<clean workbench-go checkout at the commit under test> \
 TYPESCRIPT_FROM=<directory resolving typescript 5.9.3> \
 CENSUS=<optional census rule-deviations.json> \
+WORKBENCH=<optional installed release binary> \
+CONTRACT_BASE_015=<optional; e.g. package://github.com/phosphorco/workbench-go/releases/download/0.15.0/workbench@0.15.0#/> \
   tools/monorepo-gate/run-gate.sh <monorepo clone> <full monorepo commit sha> <out-dir>
 ```
 
@@ -33,3 +35,22 @@ Each step compares the projected tree, meaning every file except the declaration
 - the census arithmetic in `DERIVED-REPORT.md`, which compares the result against the census's narrower top-level `src/*.ts` rule.
 
 Each `setup` takes about 20 s, and the steps run one at a time.
+
+## Release mode
+
+After publication, set `WORKBENCH` to the installed release. The gate then
+requires it to report `WORKBENCH_GO`'s HEAD as its revision. Set
+`CONTRACT_BASE_015` to the published package base, and the 0.15 declarations
+and InPlaceSubject then amend the published `package://` URIs.
+
+## Known host trap: a stray `.git` above the checkout
+
+Go stamps `vcs.revision` by walking up from the module directory. From a
+`git worktree`, whose `.git` is a file, it may keep walking to an ancestor:
+
+- If an empty `/tmp/.git` directory exists, a worktree under `/tmp` fails to
+  build with `error obtaining VCS status: exit status 128`.
+- A worktree with no `.git` above it builds without any `vcs.*` stamp.
+
+The gate refuses both builds, because it requires `vcs.revision=HEAD`. Use a
+full clone, not a worktree, for `WORKBENCH_GO`.

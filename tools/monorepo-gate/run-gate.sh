@@ -17,7 +17,13 @@
 #
 # usage: WORKBENCH14=<released 0.14.0 bin/workbench> WORKBENCH_GO=<clean workbench-go checkout> \
 #        TYPESCRIPT_FROM=<dir resolving typescript 5.9.3> [CENSUS=<rule-deviations.json>] \
+#        [WORKBENCH=<installed release binary>] [CONTRACT_BASE_015=<0.15 contract base>] \
 #        run-gate.sh <monorepo clone> <full commit sha> <out-dir>
+# WORKBENCH replaces the source build with an installed release, which must
+# report WORKBENCH_GO's HEAD as its revision. CONTRACT_BASE_015 defaults to the
+# binary's local 0.15.0 contract; set it to the published package base,
+# package://github.com/phosphorco/workbench-go/releases/download/0.15.0/workbench@0.15.0#/,
+# to gate a release through its published contracts (including InPlaceSubject).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 monorepo="$1"; commit="$2"; out="$3"
@@ -32,13 +38,21 @@ mkdir -p "$out"; : >"$out/verdict.txt"; : >"$out/trees.txt"
 fail() { echo "FAIL: $*" | tee -a "$out/verdict.txt"; exit 1; }
 
 head="$(git -C "$workbench_go" rev-parse HEAD)"
-(cd "$workbench_go" && go build -o "$wb" ./cmd/workbench)
-go version -m "$wb" >"$out/workbench-go-version-m.txt"
-grep -q "vcs.revision=$head" "$out/workbench-go-version-m.txt" || fail "binary revision is not $head"
-grep -q "vcs.modified=false" "$out/workbench-go-version-m.txt" || fail "binary was built from a modified tree"
+contract015="${CONTRACT_BASE_015:-workbench-contract:/0.15.0/}"
+if [ -n "${WORKBENCH:-}" ]; then
+  wb="$WORKBENCH"
+  "$wb" version | tee "$out/workbench-version.txt"
+  grep -q "($head)" "$out/workbench-version.txt" || fail "installed binary does not report revision $head"
+else
+  (cd "$workbench_go" && go build -o "$wb" ./cmd/workbench)
+  go version -m "$wb" >"$out/workbench-go-version-m.txt"
+  grep -q "vcs.revision=$head" "$out/workbench-go-version-m.txt" || fail "binary revision is not $head"
+  grep -q "vcs.modified=false" "$out/workbench-go-version-m.txt" || fail "binary was built from a modified tree"
+fi
 {
   echo "workbench-go HEAD $head"
-  echo "workbench-go binary $(sha256sum "$wb" | cut -d' ' -f1)"
+  echo "workbench 0.15 binary $wb $(sha256sum "$(readlink -f "$wb")" | cut -d' ' -f1)"
+  echo "0.15 contract base $contract015"
   echo "workbench 0.14.0 $("$wb14" version) $(sha256sum "$(readlink -f "$wb14")" | cut -d' ' -f1)"
   echo "go $(go env GOVERSION); bun $(bun --version); pkl $(pkl --version 2>/dev/null | head -1)"
 } | tee "$out/provenance.txt"
@@ -81,7 +95,7 @@ same() { # <label> <reference-label>
 }
 
 derive decl14 CONTRACT_BASE="package://github.com/phosphorco/workbench-go/releases/download/0.14.0/workbench@0.14.0#/"
-derive decl15-explicit CONTRACT_BASE="workbench-contract:/0.15.0/"
+derive decl15-explicit CONTRACT_BASE="$contract015"
 
 run R14 "$wb14" decl14
 run R15a "$wb" decl14
@@ -102,7 +116,7 @@ else
   fail "the Go rule and the independent re-implementation disagree"
 fi
 
-derive decl15-derived CONTRACT_BASE="workbench-contract:/0.15.0/" DERIVED_EXPORTS_FOR="$out/conforming.txt"
+derive decl15-derived CONTRACT_BASE="$contract015" DERIVED_EXPORTS_FOR="$out/conforming.txt"
 echo "DerivedExports declarations: $(grep -c "exports = new DerivedExports {}" "$out/decl15-derived/workbench.pkl")" | tee -a "$out/verdict.txt"
 run R15c "$wb" decl15-derived
 same R15c R14
