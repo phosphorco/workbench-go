@@ -101,8 +101,12 @@ func TestHistorical0140SchemaBytesMatchPublishedPackage(t *testing.T) {
 			t.Errorf("published 0.14.0 %s schema bytes changed", name)
 		}
 	}
-	// The InPlaceSubject contract is unchanged since 0.14.0, so both versions
-	// select the current bytes.
+	// The WorkbenchSubject and InPlaceSubject contracts are unchanged since
+	// 0.14.0, so both versions select the current bytes.
+	subject := sha256.Sum256([]byte(localSubjectContract))
+	if hex.EncodeToString(subject[:]) != "e119dc2246b2ff4091255848a6fd997fb6b19b99be623154293a68c56922b101" {
+		t.Error("the WorkbenchSubject contract changed; freeze the published 0.14.0 bytes before changing it")
+	}
 	got := sha256.Sum256([]byte(localInPlaceSubjectContract))
 	if hex.EncodeToString(got[:]) != "c26b01fac9733a1671b7d441a71fef13d82ef36e02cf2a5325f1a131774b4245" {
 		t.Error("the InPlaceSubject contract changed; freeze the published 0.14.0 bytes before changing it")

@@ -60,6 +60,13 @@ func writeInPlaceFile(t *testing.T, path, contents string) {
 // names phosphorco/mono; insteadOf routes it to a local bare remote.
 func inPlaceCommitFixture(t *testing.T) (string, string, commandEnvironment) {
 	t.Helper()
+	return inPlaceCommitFixtureWith(t, "0.14.0", commitInPlaceDeclaration, map[string]string{"pkg/@a/core/src/index.ts": "export const core = 1\n"})
+}
+
+// inPlaceCommitFixtureWith builds the fixture for an InPlaceSubject of
+// version, the declaration and the source files.
+func inPlaceCommitFixtureWith(t *testing.T, version, declaration string, sources map[string]string) (string, string, commandEnvironment) {
+	t.Helper()
 	pkl, pklErr := exec.LookPath("pkl")
 	bun, bunErr := exec.LookPath("bun")
 	if pklErr != nil || bunErr != nil {
@@ -83,10 +90,12 @@ func inPlaceCommitFixture(t *testing.T) (string, string, commandEnvironment) {
 	runGit(t, root, "config", "user.name", "Workbench In-Place Test")
 	runGit(t, root, "config", "user.email", "in-place@example.invalid")
 	runGit(t, root, "remote", "add", "origin", "git@github.com:phosphorco/mono.git")
-	writeInPlaceFile(t, filepath.Join(root, "workbench-subject.pkl"), "amends \"workbench-contract:/0.14.0/InPlaceSubject.pkl\"\n\nentrypoint = \"https://github.com/phosphorco/mono\"\n")
-	writeInPlaceFile(t, filepath.Join(root, "workbench.pkl"), commitInPlaceDeclaration)
+	writeInPlaceFile(t, filepath.Join(root, "workbench-subject.pkl"), "amends \"workbench-contract:/"+version+"/InPlaceSubject.pkl\"\n\nentrypoint = \"https://github.com/phosphorco/mono\"\n")
+	writeInPlaceFile(t, filepath.Join(root, "workbench.pkl"), declaration)
 	writeInPlaceFile(t, filepath.Join(root, ".gitignore"), ".workbench/\n")
-	writeInPlaceFile(t, filepath.Join(root, "pkg/@a/core/src/index.ts"), "export const core = 1\n")
+	for name, contents := range sources {
+		writeInPlaceFile(t, filepath.Join(root, filepath.FromSlash(name)), contents)
+	}
 	toolchain := setup.NewToolchain(evaluator, bun)
 	if _, err := setup.RunWith(context.Background(), root, toolchain); err != nil {
 		t.Fatal(err)
@@ -199,3 +208,42 @@ func TestRunCommitSelectsTheInPlaceSubjectsCommitPlanVersion(t *testing.T) {
 }
 
 func ptrTo[Value any](value Value) *Value { return &value }
+
+// The in-place commit happy path for each in-place contract version: a new
+// module changes the owned manifest (for 0.15, through DerivedExports), setup
+// writes it, and the commit delivers both whole.
+func TestInPlaceCommitDeliversAProjectedChange(t *testing.T) {
+	derived := strings.Replace(strings.Replace(commitInPlaceDeclaration, "/0.14.0/", "/0.15.0/", 1), `exports { ["."] = "./src/index.ts" }`, `exports = new DerivedExports {}`, 1)
+	for _, test := range []struct {
+		version, declaration, source, added, want string
+	}{
+		{"0.14.0", strings.Replace(commitInPlaceDeclaration, `exports { ["."] = "./src/index.ts" }`, `exports { ["."] = "./src/index.ts"; ["./Added"] = "./src/Added.ts" }`, 1), "pkg/@a/core/src/index.ts", "pkg/@a/core/src/Added.ts", `"./Added": "./src/Added.ts"`},
+		{"0.15.0", derived, "pkg/@a/core/src/Core.ts", "pkg/@a/core/src/Added.ts", `"./Added": "./src/Added.ts"`},
+	} {
+		t.Run(test.version, func(t *testing.T) {
+			declaration := test.declaration
+			if test.version == "0.14.0" {
+				// Start without the new export; the declaration change adds it.
+				declaration = commitInPlaceDeclaration
+			}
+			root, _, environment := inPlaceCommitFixtureWith(t, test.version, declaration, map[string]string{test.source: "export const core = 1\n"})
+			ctx := context.Background()
+			writeInPlaceFile(t, filepath.Join(root, test.added), "export const added = 1\n")
+			writeInPlaceFile(t, filepath.Join(root, "workbench.pkl"), test.declaration)
+			if _, err := setup.RunWith(ctx, root, setup.NewToolchain(environment.evaluator, environment.bun)); err != nil {
+				t.Fatal(err)
+			}
+			selection := []string{"pkg/@a/core/package.json", test.added}
+			if test.version == "0.14.0" {
+				selection = append(selection, "workbench.pkl")
+			}
+			output, err := commitInPlace(ctx, root, commitPlan("added-"+strings.ReplaceAll(test.version, ".", "-"), contract.CommitSelection{FilePaths: selection}), environment)
+			if err != nil || !strings.Contains(output, "completed") {
+				t.Fatalf("commit = %q %v", output, err)
+			}
+			if pushed := runGit(t, root, "show", "origin/work:pkg/@a/core/package.json"); !strings.Contains(pushed, test.want) {
+				t.Fatalf("pushed manifest:\n%s", pushed)
+			}
+		})
+	}
+}

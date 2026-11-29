@@ -56,7 +56,11 @@ func DeriveExports(name, directory string, derived contract.DerivedExports, file
 			case derivedIndex:
 				return nil, refuse("%s is a barrel, which the derived exports rule refuses (no-public-barrels ADR); remedy: %s", module.target[2:], contract.DerivedRemedyBarrel)
 			case derivedBadDirectory:
-				return nil, refuse("%s lies in directory segment %q, which is neither lowercase-kebab nor PascalCase; remedy: rename the directory (for example to %q), or %s", module.target[2:], module.segment, kebabCase(module.segment), contract.DerivedRemedyInternal)
+				suggestion := ""
+				if example := kebabCase(module.segment); derivedExportKebab.MatchString(example) {
+					suggestion = fmt.Sprintf(" (for example to %q)", example)
+				}
+				return nil, refuse("%s lies in directory segment %q, which is neither lowercase-kebab nor PascalCase; remedy: rename the directory%s, or %s", module.target[2:], module.segment, suggestion, contract.DerivedRemedyInternal)
 			case derivedExported:
 			default:
 				continue
@@ -67,13 +71,14 @@ func DeriveExports(name, directory string, derived contract.DerivedExports, file
 			exports[module.key] = module.target
 		}
 	}
+	if len(exports) == 0 {
+		return nil, refuse("DerivedExports finds no module to export, and Node treats a package without exports as open; remedy: add the package's public modules under its roots (for example src/Name.ts), or keep an explicit exports mapping")
+	}
+	// The contract refuses extraExports without exportExceptionReason.
 	extras := sortedMapKeys(derived.ExtraExports)
 	reason := ""
 	if derived.ExportExceptionReason != nil {
 		reason = *derived.ExportExceptionReason
-	}
-	if len(extras) != 0 && strings.TrimSpace(reason) == "" {
-		return nil, refuse("extraExports require exportExceptionReason: they are admitted only for an explicitly declared exception, such as the @phosphor/mvvm JSX runtime; remedy: make the module conform so the rule exports it (%s; %s) and remove the extra entry", contract.DerivedRemedyStem, contract.DerivedRemedyTesting)
 	}
 	for _, key := range extras {
 		target := derived.ExtraExports[key]
@@ -191,6 +196,12 @@ func ExplainMissingDerivedExport(name, subpath string, derived contract.DerivedE
 		return fmt.Sprintf("%s derives its exports and the rule never exports the package root %q; import a module subpath such as %s/Name. %s", name, ".", name, rule)
 	}
 	wanted := strings.TrimPrefix(subpath, "./")
+	// An old-shape specifier names the file rather than its key: a root in
+	// the path (@a/x/src/Core, @a/x/testing/src/Kit) or an extension
+	// (@a/x/Core.ts). Re-derive the key and name it.
+	if key, file, ok := oldShapeKey(wanted, derived, packageFiles); ok {
+		return fmt.Sprintf("%q names the file %s rather than its export; import %s%s instead. %s", subpath, file, name, strings.TrimPrefix(key, "."), rule)
+	}
 	for _, root := range sortedMapKeys(derived.Roots) {
 		for _, relative := range packageFiles {
 			if !strings.HasPrefix(relative, root+"/") {
@@ -207,10 +218,12 @@ func ExplainMissingDerivedExport(name, subpath string, derived contract.DerivedE
 					return fmt.Sprintf("%s lies under __tests__/, so it is not public; %s. %s", file, contract.DerivedRemedyTesting, rule)
 				}
 				return fmt.Sprintf("%s is not public (it lies under internal/ or a dot-directory); import a public module of %s instead; %s, and move one that should be public out of it. %s", file, name, contract.DerivedRemedyInternal, rule)
-			case derivedTest, derivedDeclaration:
-				return fmt.Sprintf("%s is a test or declaration file, which is never exported; %s. %s", file, contract.DerivedRemedyTesting, rule)
+			case derivedDeclaration:
+				return fmt.Sprintf("%s is a declaration file; %s. %s", file, contract.DerivedRemedyDeclaration, rule)
+			case derivedTest:
+				return fmt.Sprintf("%s is a test file; %s. %s", file, contract.DerivedRemedyTestFile, rule)
 			case derivedBadStem:
-				return fmt.Sprintf("%s has the non-conforming stem %q; %s, or %s. %s", file, path.Base(module.key), contract.DerivedRemedyStem, contract.DerivedRemedyInternal, rule)
+				return fmt.Sprintf("%s has the non-conforming stem %q; to make it public, %s. %s", file, path.Base(module.key), contract.DerivedRemedyStem, rule)
 			}
 		}
 	}
@@ -235,6 +248,38 @@ func ExplainMissingDerivedExport(name, subpath string, derived contract.DerivedE
 		}
 	}
 	return fmt.Sprintf("no module of %s produces %q (a retired or misspelled path); import one of its exported modules, or add the module under a root. %s", name, subpath, rule)
+}
+
+// oldShapeKey finds the exported module that a file-shaped subpath names.
+func oldShapeKey(wanted string, derived contract.DerivedExports, packageFiles []string) (string, string, bool) {
+	candidates := []string{wanted}
+	for _, extension := range derivedModuleExtensions {
+		if strings.HasSuffix(wanted, extension) {
+			candidates = append(candidates, strings.TrimSuffix(wanted, extension))
+		}
+	}
+	for _, root := range sortedMapKeys(derived.Roots) {
+		for _, relative := range packageFiles {
+			if !strings.HasPrefix(relative, root+"/") {
+				continue
+			}
+			module := classifyDerivedModule(root, derived.Roots[root], strings.TrimPrefix(relative, root+"/"))
+			if module.kind != derivedExported {
+				continue
+			}
+			withoutExtension := strings.TrimPrefix(module.target, "./")
+			for _, extension := range derivedModuleExtensions {
+				withoutExtension = strings.TrimSuffix(withoutExtension, extension)
+			}
+			keyPath := strings.TrimPrefix(module.key, "./")
+			for index, candidate := range candidates {
+				if candidate == strings.TrimPrefix(module.target, "./") || candidate == withoutExtension || index > 0 && candidate == keyPath {
+					return module.key, relative, true
+				}
+			}
+		}
+	}
+	return "", "", false
 }
 
 // derivedKeyNames reports whether module's key, ignoring a test or

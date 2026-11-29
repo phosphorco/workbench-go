@@ -105,12 +105,12 @@ func TestDeriveExportsRefusals(t *testing.T) {
 		"an extra export colliding with a derived one": {contract.DerivedExports{Roots: map[string]string{"src": ""}, ExtraExports: map[string]string{"./Name": "./src/Name.ts"}, ExportExceptionReason: &reason},
 			[]string{"p/src/Name.ts"}, []string{`extraExports["./Name"] (declared exception: JSX runtime) collides with the derived export`}},
 		"an extra export naming no file": {contract.DerivedExports{Roots: map[string]string{"src": ""}, ExtraExports: map[string]string{"./jsx-runtime": "./src/Missing.ts"}, ExportExceptionReason: &reason},
-			nil, []string{`extraExports["./jsx-runtime"] (declared exception: JSX runtime) targets "./src/Missing.ts", which names no observed file`}},
+			[]string{"p/src/Name.ts"}, []string{`extraExports["./jsx-runtime"] (declared exception: JSX runtime) targets "./src/Missing.ts", which names no observed file`}},
 		"an extra pattern export matching no file": {contract.DerivedExports{Roots: map[string]string{"src": ""}, ExtraExports: map[string]string{"./jsx-*": "./src/jsx/*.ts"}, ExportExceptionReason: &reason},
-			[]string{"p/src/jsx/.ts"}, []string{"names no observed file"}},
-		"an extra export without a reason": {contract.DerivedExports{Roots: map[string]string{"src": ""}, ExtraExports: map[string]string{"./jsx-runtime": "./src/Name.ts"}},
-			[]string{"p/src/Name.ts"}, []string{"require exportExceptionReason", "@phosphor/mvvm JSX runtime", contract.DerivedRemedyStem, contract.DerivedRemedyTesting}},
-		"nested roots": {contract.DerivedExports{Roots: map[string]string{"src": "", "src/a": "a"}}, nil, []string{`roots "src" and "src/a" nest`}},
+			[]string{"p/src/Name.ts", "p/src/jsx/.ts"}, []string{"names no observed file"}},
+		"no module to export":                        {defaultDerived(), []string{"p/src/internal/Hidden.ts", "p/src/main.ts", "p/README.md"}, []string{"DerivedExports finds no module to export", "Node treats a package without exports as open"}},
+		"a directory segment with no kebab spelling": {defaultDerived(), []string{"p/src/_/Name.ts"}, []string{`directory segment "_"`, "remedy: rename the directory, or"}},
+		"nested roots":                               {contract.DerivedExports{Roots: map[string]string{"src": "", "src/a": "a"}}, nil, []string{`roots "src" and "src/a" nest`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := DeriveExports("p", "p", test.derived, test.files)
@@ -129,25 +129,40 @@ func TestDeriveExportsRefusals(t *testing.T) {
 // An excluded directory hides even a refused shape: an index module or a
 // non-conforming directory segment under internal/ is implementation.
 func TestDeriveExportsDoesNotRefuseInsideExcludedDirectories(t *testing.T) {
-	files := []string{"p/src/internal/index.ts", "p/src/internal/my_dir/Name.ts", "p/src/__tests__/index.ts", "p/src/my_dir/lower.ts", "p/src/my_dir/Name.test.ts", "p/src/index.test.ts", "p/src/index.d.ts"}
+	files := []string{"p/src/Name.ts", "p/src/internal/index.ts", "p/src/internal/my_dir/Name.ts", "p/src/__tests__/index.ts", "p/src/my_dir/lower.ts", "p/src/my_dir/Name.test.ts", "p/src/index.test.ts", "p/src/index.d.ts", "p/src/index.browser.ts"}
 	exports, err := DeriveExports("p", "p", defaultDerived(), files)
-	if err != nil || len(exports) != 0 {
+	if err != nil || !reflect.DeepEqual(exports, map[string]string{"./Name": "./src/Name.ts"}) {
+		t.Fatalf("exports = %v, %v", exports, err)
+	}
+}
+
+// Only the stem index is a barrel: Index.ts is an ordinary PascalCase module,
+// and index.browser.ts is a non-conforming stem, excluded.
+func TestDeriveExportsIndexStemScope(t *testing.T) {
+	exports, err := DeriveExports("p", "p", defaultDerived(), []string{"p/src/Index.ts", "p/src/index.browser.ts"})
+	if err != nil || !reflect.DeepEqual(exports, map[string]string{"./Index": "./src/Index.ts"}) {
 		t.Fatalf("exports = %v, %v", exports, err)
 	}
 }
 
 func TestExplainMissingDerivedExportTeachesTheConformingMove(t *testing.T) {
 	files := []string{
-		"src/Core.ts", "src/internal/Hidden.ts", "src/main.ts", "src/Laws_EventLog.ts", "src/Core.test.ts",
-		"src/__tests__/Helper.ts", "testing/Flat.ts", "testing/src/Kit.ts", "lib/Other.ts",
+		"src/Core.ts", "src/internal/Hidden.ts", "src/main.ts", "src/Laws_EventLog.ts", "src/Core.test.ts", "src/Types.d.ts",
+		"src/__tests__/Helper.ts", "testing/Flat.ts", "testing/src/Kit.ts", "testing/src/Kit.test.ts", "lib/Other.ts",
 	}
 	for subpath, want := range map[string][]string{
 		"./internal/Hidden":  {"src/internal/Hidden.ts is not public", contract.DerivedRemedyInternal},
 		"./main":             {`src/main.ts has the non-conforming stem "main"`, contract.DerivedRemedyStem},
 		"./Laws_EventLog":    {`non-conforming stem "Laws_EventLog"`, contract.DerivedRemedyStem},
-		"./Core.test":        {"src/Core.test.ts is a test or declaration file", contract.DerivedRemedyTesting},
+		"./Core.test":        {"src/Core.test.ts is a test file", contract.DerivedRemedyTestFile},
+		"./testing/Kit.test": {"testing/src/Kit.test.ts is a test file", contract.DerivedRemedyTestFile},
+		"./Types":            {"src/Types.d.ts is a declaration file", contract.DerivedRemedyDeclaration},
 		"./__tests__/Helper": {"src/__tests__/Helper.ts lies under __tests__/", contract.DerivedRemedyTesting},
 		"./testing/Flat":     {"testing/Flat.ts lies outside the root testing/src/", contract.DerivedRemedyTesting},
+		"./src/Core":         {`"./src/Core" names the file src/Core.ts rather than its export; import @a/core/Core instead`},
+		"./src/Core.ts":      {"import @a/core/Core instead"},
+		"./Core.ts":          {`"./Core.ts" names the file src/Core.ts`, "import @a/core/Core instead"},
+		"./testing/src/Kit":  {"import @a/core/testing/Kit instead"},
 		"./Retired":          {`no module of @a/core produces "./Retired"`},
 		".":                  {"never exports the package root", "@a/core/Name"},
 	} {
@@ -157,5 +172,10 @@ func TestExplainMissingDerivedExportTeachesTheConformingMove(t *testing.T) {
 				t.Errorf("%s: %s\nwant %q", subpath, got, fragment)
 			}
 		}
+	}
+	// A non-conforming stem is wanted public, so the remedy is the rename,
+	// never internal/.
+	if got := ExplainMissingDerivedExport("@a/core", "./main", defaultDerived(), files); strings.Contains(got, "internal/;") || strings.Contains(got, contract.DerivedRemedyInternal) {
+		t.Fatalf("non-conforming stem remedy suggests internal/: %s", got)
 	}
 }

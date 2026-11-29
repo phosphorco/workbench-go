@@ -55,6 +55,10 @@ func derivedRepository(t *testing.T, declaration string, files map[string]string
 		"pkg/@a/app/src/main.ts":                 "import { core } from \"@a/core/Core\"\nimport { nested } from \"@a/core/a/Nested\"\nexport const app = core + nested\n",
 	}
 	for name, contents := range files {
+		if contents == "" {
+			delete(tree, name) // an empty override removes the file
+			continue
+		}
 		tree[name] = contents
 	}
 	return golden0140Checkout(t, tree)
@@ -115,7 +119,7 @@ func TestInPlaceDerivedExportsRefuseUnproducedSubpaths(t *testing.T) {
 	toolchain := inPlaceToolchain(t)
 	for specifier, want := range map[string]string{
 		"@a/core/internal/Hidden": "remedy: src/internal/Hidden.ts is not public",
-		"@a/core/main":            `remedy: src/main.ts has the non-conforming stem "main"; rename the file to Name.ts, Name.viewmodels.ts or Name-x.ts`,
+		"@a/core/main":            `remedy: src/main.ts has the non-conforming stem "main"; to make it public, rename the file to Name.ts, Name.viewmodels.ts or Name-x.ts`,
 		"@a/core/Retired":         `remedy: no module of @a/core produces "./Retired"`,
 	} {
 		t.Run(specifier, func(t *testing.T) {
@@ -151,6 +155,13 @@ func TestInPlaceDerivedExportsRefusals(t *testing.T) {
 			`extraExports["./jsx-runtime"] (declared exception: JSX runtime) targets "./src/Missing.ts", which names no observed file`},
 		"a 0.14 subject with a 0.15 declaration": {derivedDeclaration, map[string]string{"workbench-subject.pkl": strings.Replace(derivedSubject, "/0.15.0/", "/0.14.0/", 1)},
 			"workbench.pkl is a 0.15.0 Repository declaration but the InPlaceSubject is 0.14.0"},
+		"a 0.15 subject with a 0.14 declaration": {strings.Replace(strings.Replace(derivedDeclaration, "/0.15.0/", "/0.14.0/", 1), "exports = new DerivedExports {}", `exports { ["./Core"] = "./src/Core.ts" }`, 1), nil,
+			"workbench.pkl is a 0.14.0 Repository declaration but the InPlaceSubject is 0.15.0"},
+		"a 0.15 Repository with a 0.14 scope": {strings.Replace(derivedDeclaration, "packages {\n", "scopes { \"@b\" }\npackages {\n", 1), map[string]string{
+			"pkg/@b/workbench.pkl": "amends \"workbench-contract:/0.14.0/PackageScopeRepository.pkl\"\n\nscope = \"@b\"\n",
+		}, "declaration is 0.14.0, want exact 0.15.0"},
+		"no derived module": {derivedDeclaration, map[string]string{"pkg/@a/core/src/Core.ts": "", "pkg/@a/core/src/a/Nested.ts": "", "pkg/@a/core/src/View.tsx": "", "pkg/@a/core/testing/src/CoreFixture.ts": "", "pkg/@a/app/src/main.ts": "export const app = 1\n"},
+			"DerivedExports finds no module to export"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := derivedRepository(t, test.declaration, test.files)
@@ -210,5 +221,14 @@ func TestDerivedExportsPklDefaultRoots(t *testing.T) {
 		if derived == nil || !reflect.DeepEqual(derived.Roots, contract.DefaultDerivedExportRoots()) || len(derived.ExtraExports) != 0 || derived.ExportExceptionReason != nil {
 			t.Fatalf("%s default DerivedExports = %#v", uri, derived)
 		}
+	}
+}
+
+// An empty roots mapping is refused by the schema itself.
+func TestDerivedExportsPklRefusesEmptyRoots(t *testing.T) {
+	evaluator := requireEvaluator(t)
+	source := []byte("amends \"" + localV0150RepositoryURI + "\"\n" + `packages { ["cli"] { exports = new DerivedExports { roots = new Mapping {} } } }` + "\n")
+	if _, err := EvaluateCurrentDeclaration(context.Background(), evaluator, source); err == nil || !strings.Contains(err.Error(), "isEmpty") {
+		t.Fatalf("empty roots = %v", err)
 	}
 }
