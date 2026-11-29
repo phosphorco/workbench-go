@@ -569,10 +569,12 @@ packages {
 
 Every `.ts`, `.tsx` or `.mts` module under `src/` is exported as `./<path>`,
 and every one under `testing/src/` as `./testing/<path>`: `src/a/B.ts` is
-`"./a/B"`. Declaration and test files, and anything under `internal/`,
+`"./a/B"`. Assign the value; don't amend `exports { … }`. Declaration and test
+files, and anything under `internal/`,
 `__tests__/` or a dot-directory, stay private. A stem must be `Name`,
-`Name.viewmodels` or `Name-x`. Barrels (`index.*`), key collisions and
-directories that are neither lowercase-kebab nor PascalCase are refused. Each
+`Name.viewmodels` or `Name-x`. Barrels (a stem of exactly `index`), key
+collisions, directories that are neither lowercase-kebab nor PascalCase, and a
+derived set with no module are refused. Each
 refusal, and each import of a subpath the rule does not produce, states the
 rule and the conforming move. The explicit mapping stays valid. See
 [docs/release-0.15.0.md](docs/release-0.15.0.md).
