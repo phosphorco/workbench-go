@@ -75,6 +75,9 @@ func (policy PackagePolicy) ValidateDerivedExports() error {
 		return fmt.Errorf("exports is either an explicit mapping or DerivedExports, not both")
 	}
 	roots := sortedKeys(derived.Roots)
+	if len(roots) == 0 {
+		return fmt.Errorf("DerivedExports declares no roots, so it would export nothing, and Node treats a package without exports as open; remedy: keep the default roots (src and testing/src), or name the roots that hold the package's public modules. %s", DerivedExportsRule(DefaultDerivedExportRoots()))
+	}
 	for _, root := range roots {
 		if err := ValidatePackagePath(root); err != nil {
 			return fmt.Errorf("exports root %q: %w", root, err)
@@ -132,11 +135,15 @@ func DefaultDerivedExportRoots() map[string]string {
 
 // The conforming moves a derived-exports refusal teaches.
 const (
-	DerivedRemedyInternal  = "move a module that should not be public under internal/"
-	DerivedRemedyStem      = "rename the file to Name.ts, Name.viewmodels.ts or Name-x.ts"
-	DerivedRemedyBarrel    = "delete index.* and import the modules directly"
-	DerivedRemedyTesting   = "put testing helpers under testing/src/"
-	DerivedRemedyCollision = "rename one of the files"
+	DerivedRemedyInternal = "move a module that should not be public under internal/"
+	DerivedRemedyStem     = "rename the file to Name.ts, Name.viewmodels.ts or Name-x.ts"
+	DerivedRemedyBarrel   = "delete index.* and import the modules directly"
+	DerivedRemedyTesting  = "put testing helpers under testing/src/"
+	// DerivedRemedyDeclaration and DerivedRemedyTestFile explain files the
+	// rule never exports.
+	DerivedRemedyDeclaration = "a declaration file is never exported; if it is a module, rename it to Name.ts"
+	DerivedRemedyTestFile    = "test files are never exported; move what other packages need into a non-test module (Name.ts) under testing/src/"
+	DerivedRemedyCollision   = "rename one of the files"
 )
 
 // DerivedExportsRule states the derived-exports rule for roots in one line.
@@ -154,6 +161,7 @@ func DerivedExportsRule(roots map[string]string) string {
 		where = strings.Join(parts, " and ")
 	}
 	return "Derived exports rule: each .ts, .tsx or .mts module is exported " + where +
-		", except *.d.ts, *.test.* and *.spec.* files and anything under internal/, __tests__/ or a dot-directory; " +
-		"a stem is Name, Name.viewmodels or Name-x, each directory is lowercase-kebab or PascalCase, and index.* is refused."
+		", except declaration files (*.d.ts, *.d.tsx, *.d.mts), test files (*.test.*, *.spec.*) and anything under internal/, __tests__/ or a dot-directory; " +
+		"its stem must match ^[A-Z][A-Za-z0-9]*(?:[.-][a-z0-9]+)*$ (PascalCase, then optional lowercase parts joined by . or -: Name, Name.viewmodels, Name-x), " +
+		"each directory between the root and the module is lowercase-kebab or PascalCase, and a module whose stem is exactly index is a refused barrel."
 }

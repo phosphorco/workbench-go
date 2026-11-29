@@ -121,17 +121,24 @@ class Include {
 /// under it is exported as `"./" + join(prefix, path without extension)`
 /// targeting `"./" + root + "/" + path`: `./src/a/B.ts` is `"./a/B"`, and
 /// `./testing/src/X.ts` is `"./testing/X"`. Excluded: declaration files
-/// (`*.d.ts`, `*.d.mts`), test files (`*.test.*`, `*.spec.*`), anything under a
-/// directory named `internal` or `__tests__` or under a dot-directory, and any
-/// stem that does not match `^[A-Z][A-Za-z0-9]*(?:[.-][a-z0-9]+)*$` (the stem,
-/// `Name.viewmodels`, is kept whole in the key). Refused: two files producing
-/// one key, an `index` module (a barrel), and an exported module below a
-/// directory segment that is neither lowercase-kebab nor PascalCase. Files are
-/// observed in the working tree minus gitignored files; keys render sorted.
+/// (`*.d.ts`, `*.d.tsx`, `*.d.mts`), test files (`*.test.*`, `*.spec.*`),
+/// anything under a directory named `internal` or `__tests__` or under a
+/// dot-directory, and any stem that does not match
+/// `^[A-Z][A-Za-z0-9]*(?:[.-][a-z0-9]+)*$` (PascalCase, then optional lowercase
+/// parts joined by `.` or `-`; the stem, `Name.viewmodels`, is kept whole in
+/// the key). Refused: two files producing one key, a module whose stem is
+/// exactly `index` (a barrel), an exported module below a directory segment
+/// that is neither lowercase-kebab nor PascalCase, and a derived set with no
+/// module. Files are observed in the working tree minus gitignored files; keys
+/// render sorted.
+///
+/// Assign it (`exports = new DerivedExports { … }`); amending `exports { … }`
+/// amends the explicit mapping instead.
 class DerivedExports {
   /// Package-relative root directories and the key prefix of the modules
-  /// under each ("" for none). Roots may not nest.
-  roots: Mapping<PackagePath, "" | PackagePath> = new {
+  /// under each ("" for none). Roots may not nest, and there must be at least
+  /// one: Node opens every subpath of a package without exports.
+  roots: Mapping<PackagePath, "" | PackagePath>(!isEmpty) = new {
     ["src"] = ""
     ["testing/src"] = "testing"
   }
