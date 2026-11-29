@@ -165,3 +165,37 @@ func TestInPlaceCommitGuardsTheDefaultBranch(t *testing.T) {
 		t.Fatalf("allowed default branch = %q %v", output, err)
 	}
 }
+
+// runCommit propagates an unreadable or malformed Subject instead of falling
+// through to the context-mode setup.
+func TestRunCommitPropagatesInPlaceDetectionErrors(t *testing.T) {
+	environment := commandEnvironment{setup: func(context.Context, string) (setup.Result, error) {
+		t.Fatal("runCommit fell through to context-mode setup")
+		return setup.Result{}, nil
+	}}
+	for name, subject := range map[string]*string{"no Subject": nil, "a Subject without amends": ptrTo("entrypoint = \"https://github.com/phosphorco/mono\"\n")} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if subject != nil {
+				writeInPlaceFile(t, filepath.Join(root, "workbench-subject.pkl"), *subject)
+			}
+			if _, err := runCommit(context.Background(), root, "commit-plan.pkl", environment); err == nil {
+				t.Fatal("runCommit succeeded")
+			}
+		})
+	}
+}
+
+// An in-place commit plan amends the WorkbenchCommitPlan contract of the
+// InPlaceSubject's version.
+func TestRunCommitSelectsTheInPlaceSubjectsCommitPlanVersion(t *testing.T) {
+	root := t.TempDir()
+	writeInPlaceFile(t, filepath.Join(root, "workbench-subject.pkl"), "amends \"workbench-contract:/0.15.0/InPlaceSubject.pkl\"\n\nentrypoint = \"https://github.com/phosphorco/mono\"\n")
+	writeInPlaceFile(t, filepath.Join(root, "commit-plan.pkl"), "amends \""+releasedContractURI("0.14.0", "WorkbenchCommitPlan.pkl")+"\"\n")
+	_, err := runCommit(context.Background(), root, "commit-plan.pkl", commandEnvironment{})
+	if err == nil || !strings.Contains(err.Error(), "want exact Workbench 0.15.0 contract") {
+		t.Fatalf("a 0.14.0 commit plan for a 0.15.0 InPlaceSubject = %v", err)
+	}
+}
+
+func ptrTo[Value any](value Value) *Value { return &value }

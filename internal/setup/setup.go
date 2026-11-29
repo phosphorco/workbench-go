@@ -66,6 +66,9 @@ const (
 	localV0140SubjectURI          = "workbench-contract:/0.14.0/WorkbenchSubject.pkl"
 	localV0140PackageScopeURI     = "workbench-contract:/0.14.0/PackageScopeRepository.pkl"
 	localV0140RepositoryURI       = "workbench-contract:/0.14.0/Repository.pkl"
+	localV0150SubjectURI          = "workbench-contract:/0.15.0/WorkbenchSubject.pkl"
+	localV0150PackageScopeURI     = "workbench-contract:/0.15.0/PackageScopeRepository.pkl"
+	localV0150RepositoryURI       = "workbench-contract:/0.15.0/Repository.pkl"
 )
 
 var (
@@ -353,8 +356,8 @@ func projectWorkspace(ctx context.Context, resources []Resource, version string,
 	}
 	projection, err := workspace.BuildWithOptions(packages, workspace.BuildOptions{
 		RuntimeBuiltins:            runtimeBuiltins,
-		ReassembleRootDependencies: version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == workbenchversion.CurrentContractVersion,
-		ProductionTypeScript:       version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == workbenchversion.CurrentContractVersion,
+		ReassembleRootDependencies: version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == "0.14.0" || version == workbenchversion.CurrentContractVersion,
+		ProductionTypeScript:       version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == "0.14.0" || version == workbenchversion.CurrentContractVersion,
 	})
 	if err != nil {
 		return workspace.Projection{}, fmt.Errorf("build workspace projection: %w", err)
@@ -378,7 +381,7 @@ func discoverResources(subject contract.Subject, source *discoverySource, versio
 }
 
 func isVersionedContract(version string) bool {
-	return version == "0.2.0" || version == "0.3.0" || version == "0.4.0" || version == "0.5.0" || version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == workbenchversion.CurrentContractVersion
+	return version == "0.2.0" || version == "0.3.0" || version == "0.4.0" || version == "0.5.0" || version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == "0.14.0" || version == workbenchversion.CurrentContractVersion
 }
 
 func reconcileDependencies(ctx context.Context, root, bun string) error {
@@ -617,7 +620,7 @@ func (source *discoverySource) LoadDeclaration(github string) (contract.Declarat
 	}
 	var declaration contract.Declaration
 	if filename == "PackageScopeRepository.pkl" {
-		if version == "0.3.0" || version == "0.4.0" || version == "0.5.0" || version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == workbenchversion.CurrentContractVersion {
+		if version == "0.3.0" || version == "0.4.0" || version == "0.5.0" || version == "0.6.0" || version == "0.6.1" || version == "0.7.0" || version == "0.8.0" || version == "0.9.0" || version == "0.10.0" || version == "0.11.0" || version == "0.12.0" || version == "0.13.0" || version == "0.14.0" || version == workbenchversion.CurrentContractVersion {
 			declaration, err = source.evaluatorVersioned.EvaluatePackageScopeDeclarationV030(source.ctx, encoded, schema)
 		} else {
 			declaration, err = source.evaluatorVersioned.EvaluatePackageScopeDeclaration(source.ctx, encoded, schema)
@@ -807,11 +810,20 @@ func schemaForSource(source []byte, filename string) (evaluate.Contract, string,
 		value, err := evaluate.LocalContract(uri, localSubjectContract)
 		return value, "0.14.0", err
 	case localV0140PackageScopeURI:
-		value, err := evaluate.LocalContract(uri, localRepositoryContract)
+		value, err := evaluate.LocalContract(uri, historicalPackageScope0140)
 		return value, "0.14.0", err
 	case localV0140RepositoryURI:
-		value, err := localRepositoryDeclarationSchema(uri)
+		value, err := repositoryDeclarationSchema(uri, historicalRepository0140, historicalVerifier090, historicalFocus090)
 		return value, "0.14.0", err
+	case localV0150SubjectURI:
+		value, err := evaluate.LocalContract(uri, localSubjectContract)
+		return value, "0.15.0", err
+	case localV0150PackageScopeURI:
+		value, err := evaluate.LocalContract(uri, localRepositoryContract)
+		return value, "0.15.0", err
+	case localV0150RepositoryURI:
+		value, err := localRepositoryDeclarationSchema(uri)
+		return value, "0.15.0", err
 	case localV0110PackageScopeURI:
 		value, err := evaluate.LocalContract(uri, historicalPackageScope0100)
 		return value, "0.11.0", err
@@ -844,6 +856,7 @@ func schemaForSource(source []byte, filename string) (evaluate.Contract, string,
 			{coordinate: "0.11.0", version: "0.11.0"},
 			{coordinate: "0.12.0", version: "0.12.0"},
 			{coordinate: "0.13.0", version: "0.13.0"},
+			{coordinate: "0.14.0", version: "0.14.0"},
 			{coordinate: workbenchversion.ReleaseCoordinate, version: workbenchversion.CurrentContractVersion},
 		} {
 			exact := "package://github.com/phosphorco/workbench-go/releases/download/" + candidate.coordinate + "/workbench@" + candidate.version + "#/" + filename
@@ -878,8 +891,8 @@ func EvaluateCurrentDeclaration(ctx context.Context, evaluator evaluate.Evaluato
 	if err != nil {
 		return contract.Declaration{}, err
 	}
-	if version != "0.6.0" && version != "0.6.1" && version != "0.7.0" && version != "0.8.0" && version != "0.9.0" && version != "0.10.0" && version != "0.11.0" && version != "0.12.0" && version != "0.13.0" && version != workbenchversion.CurrentContractVersion {
-		return contract.Declaration{}, fmt.Errorf("buildable lifecycle requires a 0.6.0, 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, or 0.14.0 declaration, got %s", version)
+	if version != "0.6.0" && version != "0.6.1" && version != "0.7.0" && version != "0.8.0" && version != "0.9.0" && version != "0.10.0" && version != "0.11.0" && version != "0.12.0" && version != "0.13.0" && version != "0.14.0" && version != workbenchversion.CurrentContractVersion {
+		return contract.Declaration{}, fmt.Errorf("buildable lifecycle requires a 0.6.0, 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0, or 0.15.0 declaration, got %s", version)
 	}
 	if filename == "PackageScopeRepository.pkl" {
 		return evaluator.EvaluatePackageScopeDeclarationV030(ctx, source, schema)
@@ -982,7 +995,7 @@ func locatePackage(resourceRoot string, resource Resource, name, contractVersion
 		return locateDeclaredPackage(resourceRoot, policy)
 	}
 	sourceRoots := policy.EffectiveSourceRoots()
-	if (contractVersion == "0.3.0" || contractVersion == "0.4.0" || contractVersion == "0.5.0" || contractVersion == "0.6.0" || contractVersion == "0.6.1" || contractVersion == "0.7.0" || contractVersion == "0.8.0" || contractVersion == "0.9.0" || contractVersion == "0.10.0" || contractVersion == "0.11.0" || contractVersion == "0.12.0" || contractVersion == "0.13.0" || contractVersion == workbenchversion.CurrentContractVersion) && resource.Shape.Kind == contract.PackageScopeShape {
+	if (contractVersion == "0.3.0" || contractVersion == "0.4.0" || contractVersion == "0.5.0" || contractVersion == "0.6.0" || contractVersion == "0.6.1" || contractVersion == "0.7.0" || contractVersion == "0.8.0" || contractVersion == "0.9.0" || contractVersion == "0.10.0" || contractVersion == "0.11.0" || contractVersion == "0.12.0" || contractVersion == "0.13.0" || contractVersion == "0.14.0" || contractVersion == workbenchversion.CurrentContractVersion) && resource.Shape.Kind == contract.PackageScopeShape {
 		return locatePackageScopePackage(resourceRoot, resource.Shape.Scope, name, sourceRoots)
 	}
 	return locateLegacyPackage(resourceRoot, name, allowRoot, sourceRoots)

@@ -33,6 +33,11 @@ type LayoutPackage struct {
 	Directory string
 	Policy    contract.PackagePolicy
 	Roles     []LayoutRole
+	// Derived is the 0.15 rule Policy.Exports was derived with, and
+	// DerivedFiles the package's observed files (package-relative); a
+	// MissingExport into the package explains the rule with them.
+	Derived      *contract.DerivedExports
+	DerivedFiles []string
 }
 
 // LayoutInput is everything the 0.14 projection reads.
@@ -362,6 +367,15 @@ func (build *layoutBuild) closure() error {
 					Remedy: fmt.Sprintf("declare exports[%q] on participating package %q", export, name),
 				})
 			}
+		}
+	}
+	for index, diagnostic := range diagnostics {
+		if diagnostic.Kind != MissingExport {
+			continue
+		}
+		if target := build.byName[diagnostic.MissingPackage]; target != nil && target.Derived != nil {
+			subpath := importedPackageExport(diagnostic.MissingPackage, diagnostic.Specifier)
+			diagnostics[index].Remedy = ExplainMissingDerivedExport(target.Name, subpath, *target.Derived, target.DerivedFiles)
 		}
 	}
 	if len(diagnostics) != 0 {

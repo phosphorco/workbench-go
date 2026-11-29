@@ -90,6 +90,25 @@ func TestCurrentBuildableSchemaCarriesOptionalObservedBindingInBothShapes(t *tes
 	}
 }
 
+func TestHistorical0140SchemaBytesMatchPublishedPackage(t *testing.T) {
+	// Digests of pkl/*.pkl inside the published workbench@0.14.0.zip.
+	for name, test := range map[string]struct{ value, digest string }{
+		"Repository":             {historicalRepository0140, "882e39404bb2ec53c9dab9d939969b95afd6d416f4055929faf11a622f94d646"},
+		"PackageScopeRepository": {historicalPackageScope0140, "05563164633c6961a9c79d40f32864f4076b6dcc46a1c7fa0eae8921f871ef0f"},
+	} {
+		got := sha256.Sum256([]byte(test.value))
+		if hex.EncodeToString(got[:]) != test.digest {
+			t.Errorf("published 0.14.0 %s schema bytes changed", name)
+		}
+	}
+	// The InPlaceSubject contract is unchanged since 0.14.0, so both versions
+	// select the current bytes.
+	got := sha256.Sum256([]byte(localInPlaceSubjectContract))
+	if hex.EncodeToString(got[:]) != "c26b01fac9733a1671b7d441a71fef13d82ef36e02cf2a5325f1a131774b4245" {
+		t.Error("the InPlaceSubject contract changed; freeze the published 0.14.0 bytes before changing it")
+	}
+}
+
 func TestHistorical0130SchemaBytesMatchPublishedPackage(t *testing.T) {
 	// Digests of pkl/*.pkl inside the published workbench@0.13.0.zip.
 	for name, test := range map[string]struct{ value, digest string }{
@@ -180,7 +199,7 @@ func TestGeneratedLocalContractsMatchPublishedSourceCandidates(t *testing.T) {
 }
 
 func TestHistoricalContractSelectionRemainsSupported(t *testing.T) {
-	for _, historical := range []string{"0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0"} {
+	for _, historical := range []string{"0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0"} {
 		t.Run(historical, func(t *testing.T) {
 			source := []byte(fmt.Sprintf(`amends "package://github.com/phosphorco/workbench-go/releases/download/%s/workbench@%s#/Repository.pkl"`, historical, historical))
 			if _, version, err := schemaForSource(source, "Repository.pkl"); err != nil {
@@ -301,7 +320,7 @@ func TestEvaluateCurrentDeclarationLoadsBuildablesForBothResourceShapes(t *testi
 		})
 	}
 	oldSource := []byte(fmt.Sprintf("amends %q\n", localV050RepositoryURI))
-	if _, err := EvaluateCurrentDeclaration(context.Background(), evaluator, oldSource); err == nil || !strings.Contains(err.Error(), "requires a 0.6.0, 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, or 0.14.0") {
+	if _, err := EvaluateCurrentDeclaration(context.Background(), evaluator, oldSource); err == nil || !strings.Contains(err.Error(), "requires a 0.6.0, 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0, or 0.15.0") {
 		t.Fatalf("0.5 lifecycle declaration error = %v", err)
 	}
 }

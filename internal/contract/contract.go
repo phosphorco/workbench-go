@@ -66,6 +66,9 @@ type PackagePolicy struct {
 	OptionalDependencies     map[string]string `json:"optionalDependencies"`
 	Imports                  map[string]string `json:"imports"`
 	Exports                  map[string]string `json:"exports"`
+	// DerivedExports is the 0.15 derived form of `exports`, decoded from the
+	// same key (see UnmarshalJSON). The two forms are mutually exclusive.
+	DerivedExports *DerivedExports `json:"-"`
 	// Roles, Fields and Private are 0.14 fields; earlier contracts never
 	// render them.
 	Roles   map[string]Role   `json:"roles,omitempty"`

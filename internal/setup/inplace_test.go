@@ -240,7 +240,7 @@ func TestInPlaceRefusals(t *testing.T) {
 			outside := t.TempDir()
 			mustSymlink(t, outside, filepath.Join(root, ".tsconfigs"))
 		}, `reaches a symlink at ".tsconfigs"`},
-		"a 0.13 declaration":            {strings.Replace(inPlaceDeclaration, "0.14.0", "0.13.0", 1), nil, "requires a 0.14.0 Repository declaration"},
+		"a 0.13 declaration":            {strings.Replace(inPlaceDeclaration, "0.14.0", "0.13.0", 1), nil, "requires a 0.14.0 or 0.15.0 Repository declaration"},
 		"a cross-repository include":    {inPlaceDeclaration + "includes { [\"phosphorco/other\"] {} }\n", nil, "refuses cross-repository includes"},
 		"no authored root":              {strings.Replace(inPlaceDeclaration, "root = new RootManifest {", "local unused = new RootManifest {", 1), nil, "must declare root"},
 		"a package without a directory": {strings.Replace(inPlaceDeclaration, "packages {\n", "packages {\n  [\"@a/loose\"] {}\n", 1), nil, "has no directory"},

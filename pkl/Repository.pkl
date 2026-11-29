@@ -121,6 +121,35 @@ class Include {
   skills: SkillPolicy = new SkillPolicy {}
 }
 
+/// Contract 0.15: exports derived from a package's module files, instead of an
+/// explicit mapping. For each root, every module file (`.ts`, `.tsx`, `.mts`)
+/// under it is exported as `"./" + join(prefix, path without extension)`
+/// targeting `"./" + root + "/" + path`: `./src/a/B.ts` is `"./a/B"`, and
+/// `./testing/src/X.ts` is `"./testing/X"`. Excluded: declaration files
+/// (`*.d.ts`, `*.d.mts`), test files (`*.test.*`, `*.spec.*`), anything under a
+/// directory named `internal` or `__tests__` or under a dot-directory, and any
+/// stem that does not match `^[A-Z][A-Za-z0-9]*(?:[.-][a-z0-9]+)*$` (the stem,
+/// `Name.viewmodels`, is kept whole in the key). Refused: two files producing
+/// one key, an `index` module (a barrel), and an exported module below a
+/// directory segment that is neither lowercase-kebab nor PascalCase. Files are
+/// observed in the working tree minus gitignored files; keys render sorted.
+class DerivedExports {
+  /// Package-relative root directories and the key prefix of the modules
+  /// under each ("" for none). Roots may not nest.
+  roots: Mapping<PackagePath, "" | PackagePath> = new {
+    ["src"] = ""
+    ["testing/src"] = "testing"
+  }
+  /// Explicit entries beside the derived ones, admitted only for an
+  /// explicitly declared exception (the `@phosphor/mvvm` JSX runtime is the
+  /// one this exists for). Each target must name an observed file; a key may
+  /// not repeat a derived key.
+  extraExports: Mapping<PackageExport, PackageTarget> = new {}
+  /// Why this package needs [extraExports]; required exactly when
+  /// [extraExports] is non-empty.
+  exportExceptionReason: String(!isEmpty)? = null
+}
+
 class PackagePolicy {
   /// The package directory relative to the repository root. When present it
   /// replaces leaf search; it must be a real directory, reached without symlinks.
@@ -150,7 +179,9 @@ class PackagePolicy {
   peerDependencies: Mapping<PackageName, NonEmptyString> = new {}
   optionalDependencies: Mapping<PackageName, NonEmptyString> = new {}
   imports: Mapping<PackageImport, PackageTarget> = new {}
-  exports: Mapping<PackageExport, PackageTarget> = new {}
+  /// An explicit mapping (amend it: `exports { ["./Name"] = "./src/Name.ts" }`),
+  /// or, from 0.15, `exports = new DerivedExports {}`. The two are exclusive.
+  exports: Mapping<PackageExport, PackageTarget> | DerivedExports = new Mapping {}
   /// TypeScript roles in declared order. Empty means one `sources` role over
   /// [sourceRoots] and [sourceExcludes].
   roles: Mapping<RoleName, Role> = new {}
