@@ -46,7 +46,7 @@ agents through a versioned control protocol.
 
 | Surface | Status |
 | --- | --- |
-| Binary `0.14.0`; Pkl resource contracts `0.14.0` | Released |
+| Binary `0.15.0`; Pkl resource contracts `0.15.0` | Released |
 | `setup`, `check`, commit saga, snapshots, prune, skills, and buildables described below | Released |
 | Structured status, Environment Index, explain/ownership queries, explicit reconciliation plans, receipts, and scoped verification | Proposed and sequenced |
 
@@ -78,15 +78,16 @@ components does not relicense them as Workbench code.
 The pinned yaml.v3 license artifact carries its upstream MIT and Apache-2.0
 terms together and is included unchanged in every platform archive.
 
-Install the pinned `0.14.0` release. Its `0.14.0` Pkl contract adds
-[in-place Workbenches](docs/release-0.14.0.md): a repository computes its own
-workspace manifests, TypeScript roles, bases, indexes and root manifest from
-Pkl, and `workbench setup --check` gates them read-only. The `0.13.0`
-[repository layout declarations](docs/release-0.13.0.md) remain. Every `0.13.0`
+Install the pinned `0.15.0` release. Its `0.15.0` Pkl contract adds
+[derived exports](docs/release-0.15.0.md): a package can declare
+`exports = new DerivedExports {}`, and the in-place projection exports every
+conforming module under `src/` and `testing/src/`. The `0.14.0`
+[in-place Workbenches](docs/release-0.14.0.md) and `0.13.0`
+[repository layout declarations](docs/release-0.13.0.md) remain. Every `0.14.0`
 and earlier declaration is still admitted with its released meaning.
 
 ```sh
-mise use -g github:phosphorco/workbench-go@0.14.0
+mise use -g github:phosphorco/workbench-go@0.15.0
 workbench version
 ```
 
@@ -549,6 +550,32 @@ packages {
   generates the circular-edge set; Workbench only validates it.
 
 See [docs/release-0.14.0.md](docs/release-0.14.0.md) for every rule and refusal.
+
+## Derived exports (contract 0.15.0)
+
+From 0.15.0 a package of an in-place Workbench can derive its `exports` from
+its module files instead of listing them:
+
+```pkl
+amends "package://github.com/phosphorco/workbench-go/releases/download/0.15.0/workbench@0.15.0#/Repository.pkl"
+
+packages {
+  ["@a/core"] {
+    directory = "pkg/@a/core"
+    exports = new DerivedExports {}
+  }
+}
+```
+
+Every `.ts`, `.tsx` or `.mts` module under `src/` is exported as `./<path>`,
+and every one under `testing/src/` as `./testing/<path>`: `src/a/B.ts` is
+`"./a/B"`. Declaration and test files, and anything under `internal/`,
+`__tests__/` or a dot-directory, stay private. A stem must be `Name`,
+`Name.viewmodels` or `Name-x`. Barrels (`index.*`), key collisions and
+directories that are neither lowercase-kebab nor PascalCase are refused. Each
+refusal, and each import of a subpath the rule does not produce, states the
+rule and the conforming move. The explicit mapping stays valid. See
+[docs/release-0.15.0.md](docs/release-0.15.0.md).
 
 ## Setup reconciles checkouts and generated state
 
