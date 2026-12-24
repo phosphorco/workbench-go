@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/phosphorco/workbench-go/internal/contract"
@@ -18,14 +19,15 @@ import (
 const selfHelp = `workbench self skills <command>
 
   list           List bundled skills and their export commands. Read-only JSON.
-  export <name>  Create a complete skill folder, including references and assets.
+  export <name> --skills-dir DIR
+                 Create a complete skill folder, including references and assets.
 
 Bundled skills:
   workbench       Environment preparation and maintenance.
   workbench-plan  Optional Pkl task graphs and evidence recording.
 
 Export options (accepted before or after the name):
-  --skills-dir DIR             Parent directory (default: .agents/skills).
+  --skills-dir DIR             Required parent directory for the skill folder.
   --pkl-package-version X.Y.Z  Version used in Pkl package reference URLs.
                               Defaults to the bundled contract's package version.
                               Does not select the Pkl runtime or fetch a release.
@@ -40,7 +42,7 @@ is required. Exit 0: success/help; 2: invalid invocation; 3: destination exists;
 
 Examples:
   workbench self skills list
-  workbench self skills export workbench-plan
+  workbench self skills export workbench-plan --skills-dir .agents/skills
   workbench self skills export workbench-plan --skills-dir="$HOME/.claude/skills"
 `
 
@@ -69,7 +71,7 @@ func runSelfCommand(arguments []string, workingDirectory func() (string, error),
 		if len(arguments) == 1 {
 			corrected = []string{"skills", "list"}
 		}
-		return selfUsage("skill export now has an explicit action; run %s", selfCommand(corrected))
+		return selfUsage("skill export now has an explicit action; run %s", selfSuggestion(corrected))
 	}
 	if arguments[0] != "skills" {
 		return selfUsage("unknown self command %q; run workbench self skills list", arguments[0])
@@ -100,7 +102,7 @@ func runSelfCommand(arguments []string, workingDirectory func() (string, error),
 		}
 		items := make([]item, 0, len(selected))
 		for _, skill := range selected {
-			items = append(items, item{skill.Name, skill.Description, "workbench self skills export " + skill.Name})
+			items = append(items, item{skill.Name, skill.Description, selfSuggestion([]string{"skills", "export", skill.Name})})
 		}
 		return writeJSONReport(output, struct {
 			Skills []item `json:"skills"`
@@ -115,9 +117,9 @@ func runSelfCommand(arguments []string, workingDirectory func() (string, error),
 		case "exportt", "exprot":
 			corrected[1] = "export"
 		default:
-			return selfUsage("unknown skills command %q; run workbench self skills list or workbench self skills export workbench-plan", arguments[1])
+			return selfUsage("unknown skills command %q; run workbench self skills list", arguments[1])
 		}
-		return selfUsage("unknown skills command %q; run %s", arguments[1], selfCommand(corrected))
+		return selfUsage("unknown skills command %q; run %s", arguments[1], selfSuggestion(corrected))
 	}
 }
 
@@ -154,7 +156,7 @@ func exportSelfSkill(arguments []string, workingDirectory func() (string, error)
 			if correction != "" {
 				corrected := append([]string(nil), arguments...)
 				corrected[i] = strings.Replace(arg, flag, correction, 1)
-				return selfUsage("unknown option %q; run %s", flag, selfCommand(corrected))
+				return selfUsage("unknown option %q; run %s", flag, selfSuggestion(corrected))
 			}
 			if flag == "--force" || flag == "--overwrite" {
 				if name == "" {
@@ -181,13 +183,13 @@ func exportSelfSkill(arguments []string, workingDirectory func() (string, error)
 	}
 	if name != "workbench" && name != "workbench-plan" {
 		if name == "" {
-			return selfUsage("export requires a skill name; run workbench self skills export workbench or workbench self skills export workbench-plan")
+			return selfUsage("export requires a skill name; run workbench self skills list")
 		}
-		return selfUsage("unknown bundled skill %q; run workbench self skills export workbench or workbench self skills export workbench-plan", name)
+		return selfUsage("unknown bundled skill %q; run workbench self skills list", name)
 	}
 	skillsDir := values["--skills-dir"]
 	if skillsDir == "" {
-		skillsDir = ".agents/skills"
+		return selfUsage("export requires --skills-dir DIR; to use the previous project destination, run %s", selfSuggestion(arguments))
 	}
 	packageVersion := values["--pkl-package-version"]
 	if packageVersion == "" {
@@ -230,6 +232,24 @@ func exportSelfSkill(arguments []string, workingDirectory func() (string, error)
 func isSelfHelp(argument string) bool {
 	return argument == "--help" || argument == "-h" || argument == "help"
 }
+
+func selfSuggestion(arguments []string) string {
+	if len(arguments) >= 2 && arguments[0] == "skills" && arguments[1] == "export" {
+		end := len(arguments)
+		for i, arg := range arguments {
+			if arg == "--skills-dir" || strings.HasPrefix(arg, "--skills-dir=") {
+				return selfCommand(arguments)
+			}
+			if arg == "--" {
+				end = i
+				break
+			}
+		}
+		arguments = slices.Insert(slices.Clip(arguments), end, "--skills-dir", ".agents/skills")
+	}
+	return selfCommand(arguments)
+}
+
 func selfCommand(arguments []string) string {
 	words := []string{"workbench", "self"}
 	for _, arg := range arguments {

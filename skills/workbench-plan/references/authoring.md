@@ -49,6 +49,20 @@ plan needs a wider local Pkl tree. Supply dynamic discovery as explicit Pkl
 inputs; evaluation cannot access environment resources, networks, or arbitrary
 repository files. Task planning does not require a Workbench Subject or setup.
 
+## Change an Action's grant
+
+`workbench plan revoke` withdraws only paths added to that node by an earlier
+`workbench plan grant`. To change the declared grant, edit the Pkl definition
+and run `workbench plan check` on the file.
+
+For example, the following commands add and then withdraw a temporary path.
+The `api` node keeps `artifact.txt` because the definition declares it.
+
+```sh
+workbench plan grant feature.plan.pkl --node api --paths extra.txt --reason "Temporary scope"
+workbench plan revoke feature.plan.pkl --node api --paths extra.txt --reason "Temporary work finished"
+```
+
 ## Import actor kinds
 
 Copy the supplied [actor files](../assets/actors/) beside the plan into `actors/`,

@@ -9,8 +9,9 @@ This task graph is distinct from Workbench's proposed **reconciliation plan**,
 which describes environment changes derived from a Subject and observations.
 Task plans do not run setup or grant repository mutation authority.
 
-For agent guidance, `workbench self skills export workbench-plan` exports the independent
-planning skill folder. See [installation](skills.md); the environment skill is optional.
+To install the independent planning skill in a project's `.agents/skills`, run
+`workbench self skills export workbench-plan --skills-dir .agents/skills`.
+See [installation](skills.md) for other destinations. The environment skill is optional.
 
 For a large or changing effort, follow the skill's
 [campaign walkthrough](../skills/workbench-plan/references/planning-tactics.md).

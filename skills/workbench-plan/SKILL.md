@@ -134,6 +134,10 @@ activity and independently check the returned artifact.
 
 ## Revise when reality changes
 
+`workbench plan revoke` withdraws only paths that an earlier `workbench plan grant`
+added to the same node. To change the node's declared grant, edit the Pkl definition
+and run `workbench plan check FILE.plan.pkl`.
+
 Read the [worked revision](references/planning-tactics.md#revise-after-a-discovery)
 when a probe fails, a premise changes, or acceptance expands. Record the finding
 and its evidence; identify affected consumers; revise their nodes and oracles;
