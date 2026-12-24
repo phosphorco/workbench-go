@@ -266,11 +266,14 @@ nodes { new Guard { id = "slow"; owner = "testing"; oracle = module.mechanical("
 }
 
 func TestPlanHelpAndUsage(t *testing.T) {
-	for _, args := range [][]string{{"plan"}, {"plan", "--help"}, {"plan", "tick", "--help"}} {
+	for _, args := range [][]string{{"plan"}, {"plan", "--help"}, {"plan", "tick", "--help"}, {"plan", "revoke", "--help"}} {
 		var output, diagnostics bytes.Buffer
 		err := run(context.Background(), args, func() (string, error) { t.Fatal("help touched cwd"); return "", nil }, &output, &diagnostics)
 		if err != nil || !strings.Contains(output.String(), "one node/event per line") {
 			t.Fatalf("help unavailable: %v %s", err, &output)
+		}
+		if !strings.Contains(output.String(), "only paths added by an earlier grant") || !strings.Contains(output.String(), "edit the plan definition") {
+			t.Fatalf("%v does not explain how to withdraw added and declared paths", args)
 		}
 	}
 	root := t.TempDir()

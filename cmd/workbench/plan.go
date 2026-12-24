@@ -39,6 +39,8 @@ Write (append evidence, decisions, or reported work to the sibling .ledger.jsonl
   land        --node ID: record an artifact, independently of verification.
   grant       --node ID --paths PATH,PATH --reason TEXT
   revoke      --node ID --paths PATH,PATH --reason TEXT
+              Withdraws only paths added by an earlier grant on this node.
+              To change the node's declared grant, edit the plan definition.
   note        --text TEXT [--by AUTHOR] [--node ID]
   update      --node ID [--assignee ACTOR | --unassign] [--reassign]
               [--status unstarted|in-progress|paused|stalled] [--text TEXT]
