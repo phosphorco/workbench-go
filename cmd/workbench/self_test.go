@@ -58,7 +58,7 @@ func TestSelfSkillDiscoveryAndRefusal(t *testing.T) {
 			t.Fatal("help acquired cwd")
 			return "", nil
 		}, &output, &bytes.Buffer{})
-		if err != nil || !strings.Contains(output.String(), "self skills") {
+		if err != nil || !strings.Contains(output.String(), "self skills") || !strings.Contains(output.String(), "--skills-dir DIR") || strings.Contains(output.String(), "default: .agents/skills") {
 			t.Fatalf("help %v: %v %s", args, err, &output)
 		}
 	}
@@ -153,11 +153,32 @@ func TestSelfSkillExportPreservesOtherSkillsAndRejectsCollisions(t *testing.T) {
 	}
 }
 
-func TestSelfSkillDefaultDirectoryAndEqualsFlags(t *testing.T) {
+func TestSelfSkillExportRequiresDestination(t *testing.T) {
+	for _, name := range []string{"workbench", "workbench-plan"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			catalog := filepath.Join(root, ".agents", "skills")
+			if err := os.MkdirAll(catalog, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			err := run(context.Background(), []string{"self", "skills", "export", name}, func() (string, error) { return root, nil }, &output, &bytes.Buffer{})
+			hint := "workbench self skills export " + name + " --skills-dir .agents/skills"
+			if err == nil || exitCode(err) != 2 || !strings.Contains(err.Error(), hint) || output.Len() != 0 {
+				t.Errorf("expected usage error suggesting %q and no receipt, got %v and %d stdout bytes", hint, err, output.Len())
+			}
+			if entries, err := os.ReadDir(catalog); err != nil || len(entries) != 0 {
+				t.Fatalf("implicit export changed the catalog: %v %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestSelfSkillExplicitProjectDirectoryAndEqualsFlags(t *testing.T) {
 	root := t.TempDir()
 	workingDirectory := func() (string, error) { return root, nil }
 	var output bytes.Buffer
-	if err := run(context.Background(), []string{"self", "skills", "export", "workbench"}, workingDirectory, &output, &bytes.Buffer{}); err != nil {
+	if err := run(context.Background(), []string{"self", "skills", "export", "workbench", "--skills-dir", ".agents/skills"}, workingDirectory, &output, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".agents", "skills", "workbench", "references", "contracts.md")); err != nil {
@@ -196,8 +217,13 @@ func TestSelfSkillsListIsReadOnlyAndDeterministic(t *testing.T) {
 		if err := json.Unmarshal(output.Bytes(), &result); err != nil {
 			t.Fatal(err)
 		}
-		if len(result.Skills) != 2 || result.Skills[0].Name != "workbench" || result.Skills[1].ExportCommand != "workbench self skills export workbench-plan" {
+		if len(result.Skills) != 2 || result.Skills[0].Name != "workbench" || result.Skills[1].Name != "workbench-plan" {
 			t.Fatalf("incomplete discovery: %s", &output)
+		}
+		for _, skill := range result.Skills {
+			if skill.ExportCommand != "workbench self skills export "+skill.Name+" --skills-dir .agents/skills" {
+				t.Fatalf("unexpected export command: %s", skill.ExportCommand)
+			}
 		}
 		if i > 0 && output.String() != previous {
 			t.Fatal("list changed without input changes")
@@ -246,7 +272,9 @@ func TestSelfSkillsAliasAndOverwriteRefusalsAreActionable(t *testing.T) {
 		hint string
 	}{
 		{[]string{"self", "skills", "ls"}, "workbench self skills list"},
-		{[]string{"self", "skills", "exprot", "workbench-plan"}, "workbench self skills export workbench-plan"},
+		{[]string{"self", "skills", "exprot", "workbench-plan"}, "workbench self skills export workbench-plan --skills-dir .agents/skills"},
+		{[]string{"self", "skill", "workbench"}, "workbench self skills export workbench --skills-dir .agents/skills"},
+		{[]string{"self", "skills", "export", "--pkl-package-version=1.2.3", "--", "workbench"}, "--pkl-package-version=1.2.3 --skills-dir .agents/skills -- workbench"},
 		{[]string{"self", "skills", "export", "workbench-plan", "--force"}, `--skills-dir "$(mktemp -d)"`},
 	} {
 		err := run(context.Background(), fixture.args, func() (string, error) { t.Fatal("refusal acquired cwd"); return "", nil }, &bytes.Buffer{}, &bytes.Buffer{})

@@ -14,17 +14,22 @@ application-specific acceptance tests must be authored in the target repository.
 
 ## Export for your agent
 
+Choose the parent directory with `--skills-dir`. Omitting it exits with code 2
+before writing any files. To keep the previous project destination, add
+`--skills-dir .agents/skills` to existing commands and scripts.
+
 ```sh
 workbench self skills list
-workbench self skills export workbench
-workbench self skills export workbench-plan
+workbench self skills export workbench --skills-dir .agents/skills
+workbench self skills export workbench-plan --skills-dir .agents/skills
 ```
 
-`--skills-dir` defaults to `.agents/skills` relative to the current directory.
+Relative paths resolve from the current directory.
 The exporter creates `<skills-dir>/<skill-name>/` and returns a JSON receipt
 listing its paths. Both `--skills-dir DIR` and `--skills-dir=DIR` are accepted.
 Export flags may appear before or after the skill name. `list` is read-only
-and returns names, descriptions, and exact export commands as JSON.
+and returns names, descriptions, and example export commands as JSON. Change
+the directory in those commands to match where your agent loads skills.
 
 | Harness | Project folder | Personal folder (all projects) |
 | --- | --- | --- |

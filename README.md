@@ -4,9 +4,14 @@ For local task dependency graphs, Pkl definitions, compact agent-readable ticks,
 evidence recording, actor identification, assignment, and structured stalls, see [Task plans](docs/task-plans.md) and
 `workbench plan --help`.
 
-Two independent agent skills ship with the binary: export environment guidance
-with `workbench self skills export workbench`, or optional task planning guidance with
-`workbench self skills export workbench-plan`. See [skill installation](docs/skills.md).
+Two independent agent skills ship with the binary. Choose the destination
+explicitly when exporting environment or task planning guidance. For a project
+that uses `.agents/skills`, run either command below. See [skill installation](docs/skills.md).
+
+```sh
+workbench self skills export workbench --skills-dir .agents/skills
+workbench self skills export workbench-plan --skills-dir .agents/skills
+```
 
 **Reconcile one local development environment. Preserve every repository as its own Git authority.**
 

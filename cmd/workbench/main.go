@@ -46,7 +46,8 @@ Environment operations:
 
 Bundled agent skills:
   self skills list              List the skills bundled with this binary (JSON).
-  self skills export <name>      Export a complete folder (default: .agents/skills).
+  self skills export <name> --skills-dir DIR
+                                Export a complete skill folder under DIR.
   self skills export --help      Destination and Pkl package reference options.
 
 Optional task graphs:
